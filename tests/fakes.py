@@ -51,10 +51,12 @@ class SilentIO(ConsoleIO):
     def __init__(self, answers=None):
         super().__init__(auto=True)
         self.lines, self.asked, self.answers = [], [], list(answers or [])
+        self.intents = []  # the plain-language question of every confirm, asked or not
 
     def say(self, text): self.lines.append(text)
 
-    def confirm(self, label, risk):
+    def confirm(self, label, risk, intent=""):
+        self.intents.append(intent)
         if risk:
             self.asked.append(label)
             return self.answers.pop(0) if self.answers else (False, None)

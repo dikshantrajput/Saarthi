@@ -1,7 +1,7 @@
 # Saarthi: the menu-bar app
 
 Saarthi is a menu-bar app around the same engine the `saarthi "task"` command uses. It has:
-- a task box with a shortcut (default **⌥Space**)
+- a task box with a shortcut (default **⌥Space**): tap it to open, hold it to talk
 - a live log
 - approval cards
 - a big **Stop** button
@@ -14,6 +14,7 @@ Apple Silicon and macOS 13 or later.
 - [For testers: opening an unsigned download](#for-testers-opening-an-unsigned-download)
 - [First run](#first-run)
 - [Using it](#using-it)
+- [Voice](#voice)
 - [How it works](#how-it-works)
 - [Later: Developer ID and notarization](#later-developer-id-and-notarization)
 - [Troubleshooting](#troubleshooting)
@@ -112,6 +113,8 @@ no restart:
 |---|---|---|
 | Accessibility | every task: reading buttons, clicks, typing | opens Privacy & Security → Accessibility. Turn on **Saarthi**. |
 | Screen Recording | only the screenshot route | opens Privacy & Security → Screen & System Audio Recording. Turn on **Saarthi**. If macOS offers **Quit & Reopen**, click it. |
+| Microphone | optional: talking to Saarthi | asks once (Allow). If you said no, it opens Privacy & Security → Microphone. |
+| Speech Recognition | only with Apple's recognizer (Settings → Voice) | asks once; shown only when that's chosen |
 | OpenAI API key | anything beyond fixed phrases like "volume 30" | opens Settings. The key is stored in your Keychain. |
 
 **What the engine sees** shows the same two checks made from inside the engine process. They should
@@ -146,6 +149,7 @@ first time a task uses them. Click **Allow**.
     - recording mode
     - open at login
   - **Shortcut:** change the hotkey.
+  - **Voice:** hold to talk, speech to text (OpenAI or Apple), names to keep exact, spoken replies.
   - **Phone:** the phone remote.
   - **Engine:** restart the engine, open its log, open the runs folder.
 - **Recording mode:** leaves the on-screen trail and highlights visible to screen recordings. It's off
@@ -154,6 +158,43 @@ first time a task uses them. Click **Allow**.
   share one task queue, and approvals can be answered from either. Pairing shows a QR code. Setup
   and security are in [remote.md](remote.md). Approvals time out after 2 minutes while it's on, and
   after 15 minutes otherwise.
+
+## Voice
+
+- **Talk:** hold **⌥Space** (or the 🎤 button next to the task box) and speak; let go to send. A quick
+  tap still opens and closes the popover. Listening starts 0.3 s after you press, so press, then speak.
+  The mic is only open while you hold it.
+- **Tasks:** what you said appears in the task box with "Running in 3 s". **Cancel**, Esc, closing the
+  popover, or editing the text keeps it from running. **Run now** skips the wait.
+- **During a task:** the popover stays shut, so the agent keeps working on the app in front. Hold the
+  shortcut and say **"stop"** ("ruko", "bas") to stop it, or **"yes" / "no"** ("haan", "nahi") to answer
+  a safe approval. The floating strip shows that it's listening.
+- **The voice rule:** a spoken answer is accepted for **safe** approvals only. A risky step (marked ⚠:
+  delete, send, `rm`, …) needs a click whatever you say. The engine refuses it too
+  (`RemoteIO.try_answer`), so no front end can get around it by mistake.
+- **Approval cards** lead with a plain question, "Send the email to Rahul with report.pdf attached?".
+  The exact call is under **Exact step**. The planner writes that sentence for shell, AppleScript,
+  click, menu and key steps (a short `intent` field, about 10 tokens). Other steps use templates.
+- **Spoken replies:** the result in one sentence, approval questions and errors. Never the log. By
+  default only for tasks you started by voice. Settings → Voice → Speak → *For every task* changes
+  that. The 🔈 button at the top of the popover mutes it. It uses the Indian English voice (Rishi) and
+  Hindi (Lekha) for Devanagari text. Better voices: System Settings → Accessibility → Spoken Content
+  → System voice → Manage Voices → English (India).
+
+**Speech to text** (Settings → Voice):
+
+| Option | Languages | Cost | Privacy |
+|---|---|---|---|
+| OpenAI `gpt-transcribe` (default) | English, Hindi and Hinglish together (`languages: ["en","hi"]`). Hinglish comes out in Roman letters. | $0.0045 per minute of audio (≈ $0.27/hour; a 3 s command ≈ $0.0002) | Audio goes to OpenAI |
+| Apple, on this Mac | one at a time: English (India) or Hindi (India). Hindi needs its Dictation language installed (System Settings → Keyboard → Dictation) | free | Stays on the Mac |
+
+**Names to keep exact** (Settings → Voice): people, files and apps, comma-separated, e.g.
+`Rahul, report.pdf, Mummy`. They're sent as OpenAI `keywords` (or Apple's contextual strings), along
+with the names of the apps that are open. Saving restarts the engine between tasks.
+
+Cost so far: `runs/voice_usage.jsonl` keeps one line per recording, with seconds, model and
+estimated cost. What you said isn't stored there. To check transcription on real audio:
+`python scripts/voice_check.py` (about $0.002; `--list` calls nothing).
 
 Files:
 
@@ -221,5 +262,9 @@ entitlements if notarization rejects something. `xcrun notarytool log <id>` says
 | Banner "The engine stopped unexpectedly" | Click **Restart engine**. The last error line is in the banner. The full log is Settings → Engine → Show engine log. |
 | "No OpenAI API key" | Settings → General → paste the key → Save. Fixed phrases work without one. |
 | macOS asks for your password for "dev.saarthi.app" Keychain item | The signature changed (ad hoc rebuild). Click **Always Allow**. |
+| Holding ⌥Space does nothing | Settings → Voice → "Hold ⌥Space to talk" is on? Microphone allowed (Settings → Privacy & Security → Microphone → Saarthi)? |
+| "Voice needs the built app" | A `swift build` binary has no Info.plist, and macOS kills apps that open the mic without one. Use `scripts/build_app.sh`. |
+| "On-device recognition … isn't installed" | Add that language under System Settings → Keyboard → Dictation, or use OpenAI. |
+| A spoken "yes" did nothing on a ⚠ card | That's the rule: risky steps need a click. |
 | Build: "isn't trusted for code signing" | Step 4 of the [certificate section](#keep-permissions-across-rebuilds-the-saarthi-dev-certificate). |
 | Build: "Operation not permitted" copying the app | The script stages the DMG under `$TMPDIR` for this reason. If you changed that, macOS 15's App Management protection blocks writing into a signed .app in your home folder. |

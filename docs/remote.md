@@ -1,7 +1,7 @@
 # Remote control from your phone
 
 `saarthi serve` runs a small web server on your Mac and gives your phone a control page:
-- **Tasks:** type a task, or speak it.
+- **Tasks:** type a task, or speak it. The Mac transcribes it; English, Hindi and Hinglish work.
 - **Live view:** watch the Mac's screen, about one frame a second.
 - **Approvals:** allow or deny risky steps.
 - **STOP:** halt the current task at any time.
@@ -19,6 +19,7 @@ phone (Safari/Chrome) ──HTTPS over Tailscale──▶ tailscale serve ──
 - [Start the server and pair your phone](#start-the-server-and-pair-your-phone)
 - [Test it end to end](#test-it-end-to-end)
 - [Quick test on your Wi-Fi without Tailscale](#quick-test-on-your-wi-fi-without-tailscale)
+- [Voice](#voice)
 - [Push alerts](#push-alerts-optional)
 - [Security](#security)
 - [While you're away](#while-youre-away)
@@ -100,7 +101,9 @@ network. Keep the Mac's lid open and the Mac on power.
 | 5 | Answer **Yes** to "Did it work?", then run step 4 again | The log shows `[recipe] replaying ... no AI` |
 | 6 | On the Mac: `echo hi > ~/Desktop/saarthi-test.txt`. On the phone: `delete saarthi-test.txt from my Desktop` | An approval card with ⚠, even with auto-approve on. **Stop task**: the file stays. Run again, **Allow**: it's deleted. |
 | 7 | Run `open excalidraw.com in chrome and draw a house`, watch Live, press **STOP** | Stops before its next step |
-| 8 | Tap **🎤 Speak** | Your words appear in the box |
+| 8 | Tap **🎤**, say "notes kholo", tap again | "Heard you. Running in 3s…" with your words in the box; then Notes opens. Repeat and tap **Cancel**: nothing runs |
+| 8b | Repeat step 6 with auto-approve on, tap 🎤, say "yes" | "needs a click or a tap", the card stays. Tap **Allow** to run it |
+| 8c | Run a long task, tap 🎤, say "stop" | It stops before its next step |
 | 9 | Lock the Mac (Ctrl+Cmd+Q), run `volume 30` and `what's my battery level` | A 🔒 warning; commands may still work, clicks won't |
 | 10 | Open an old pairing link again | "Pairing link expired or already used" |
 
@@ -119,7 +122,29 @@ This mode is for testing at home only:
 - No encryption: anyone on the same network can read the traffic, including the login cookie.
 - Only private (home network) addresses may connect, and `--allow-user` isn't available, because the Tailscale login header could be faked.
 - Phones paired this way are logged out after 12 hours, and their logins are refused when the server isn't in LAN mode.
-- The page's 🎤 button needs HTTPS; use the keyboard's dictation key instead.
+- The page's 🎤 button needs HTTPS (browsers only give the microphone to secure pages); use the
+  keyboard's dictation key instead.
+
+## Voice
+
+Tap **🎤** and speak, then tap again to send. You can also hold it and let go. Recordings stop by
+themselves after 30 s.
+- The page records with `MediaRecorder` (WebM/Opus on Chrome and Android, MP4/AAC on iPhone Safari)
+  and uploads it to `POST /api/voice` on your Mac. **The Mac transcribes it** with OpenAI
+  `gpt-transcribe`, so the API key never reaches the phone.
+- **A task** shows in the box with "Running in 3s…". **Cancel**, or editing the text, stops it from
+  running.
+- **"Stop"** ("ruko", "bas") stops a running task. **"Yes" / "no"** ("haan", "nahi") answer a *safe*
+  approval. **A risky approval (⚠) refuses any spoken answer: it needs a tap.** The Mac enforces this,
+  for `/api/voice` and for `/api/answer` with `"via": "voice"`.
+- **Spoken replies:** for tasks you started by voice, the page reads out approval questions and the
+  result (`speechSynthesis`, Indian English voice when the phone has one). It never reads the log.
+  🔈 at the top mutes it.
+- **Cost:** $0.0045 per minute of audio (OpenAI pricing, Dec 2026); a 3-second command is about
+  $0.0002. The server allows 120 recordings an hour. `runs/voice_usage.jsonl` on the Mac logs
+  seconds and estimated cost per recording.
+- Approval cards lead with a plain question ("Delete a.txt from the Desktop?"); the exact call is
+  under **Exact step**.
 
 ## Push alerts (optional)
 
@@ -140,7 +165,8 @@ Alerts only say "Approval needed" or "Task finished", because the public ntfy se
 | Pairing | A one-time link (10 minutes, single use) gives the browser a random session cookie that the page's scripts can't read (`HttpOnly; SameSite=Strict; Secure`). Only a SHA-256 hash is stored, in `~/.config/saarthi/remote_sessions.json` (mode 600). Logins expire after 30 days of non-use. |
 | Who | `--allow-user` also requires your Tailscale login on every request. |
 | Cross-site | Commands must carry a custom header and come from the page's own origin, so other websites can't trigger them. |
-| Actions | Risky actions (delete, send, buy, `rm`, `sudo`, ...) always need a tap, even with auto-approve; no answer = no. |
+| Actions | Risky actions (delete, send, buy, `rm`, `sudo`, ...) always need a tap, even with auto-approve; no answer = no. A spoken "yes" never counts. |
+| Voice | `/api/voice` has the same cookie, custom header and origin checks as other POSTs. Audio types are WebM, MP4, M4A, Ogg, WAV and MP3; at most 3 MB and 60 s; 120 an hour. It's transcribed on the Mac; the key stays there. |
 | Limits | One task at a time; 30 tasks per hour. Each task is capped at 15 planner calls and 30 screen calls. |
 | Audit | Pairing, every task, every answer and every Stop go to `runs/remote_audit.jsonl`. |
 | Privacy | Live view only while you have it on; `--no-live-view` turns it off. Password fields are never read. |
@@ -185,6 +211,9 @@ Before leaving it running, set a monthly spending limit in OpenAI's billing sett
 | Approvals never appear | Untick **Dry run**; safe actions with auto-approve on don't ask. |
 | "a task is already running" | Press STOP or wait; only one task runs at a time. |
 | "limit of 30 tasks per hour" | Wait, or restart with `--max-per-hour`. |
-| 🎤 button missing | That browser has no speech recognition; use the keyboard's dictation key. |
+| 🎤 button missing | Plain-HTTP LAN mode (the mic needs HTTPS), or the browser can't record. The note under the box says which. |
+| "Voice needs an OpenAI API key on the Mac" | Add the key on the Mac. The phone always uses OpenAI, even if the app is set to Apple's recognizer. |
+| "microphone: permission denied" | iPhone: Settings → Safari → Microphone → Ask or Allow, then reload. |
+| Said "yes" but the ⚠ card stayed | That's the rule: risky steps need a tap. |
 
 Errors from the agent itself (API key, model, permissions) are listed in [troubleshooting.md](troubleshooting.md).

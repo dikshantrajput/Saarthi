@@ -5,6 +5,9 @@ import SwiftUI
 final class PermissionWatch: ObservableObject {
     @Published private(set) var accessibility = Permissions.accessibility
     @Published private(set) var screenRecording = Permissions.screenRecording
+    // The app itself records, so these two need no engine restart.
+    @Published private(set) var microphone = Mic.granted
+    @Published private(set) var speech = SpeechAuth.granted
     private var timer: Timer?
     var onChange: (() -> Void)?
 
@@ -14,6 +17,8 @@ final class PermissionWatch: ObservableObject {
     }
 
     func refresh() {
+        if Mic.granted != microphone { microphone = Mic.granted }
+        if SpeechAuth.granted != speech { speech = SpeechAuth.granted }
         let a = Permissions.accessibility, s = Permissions.screenRecording
         if a != accessibility || s != screenRecording {
             accessibility = a
@@ -26,6 +31,7 @@ final class PermissionWatch: ObservableObject {
 struct OnboardingView: View {
     @ObservedObject var perms: PermissionWatch
     @ObservedObject var engine: Engine
+    @ObservedObject var settings: AppSettings
     let openSettings: () -> Void
     let done: () -> Void
 
@@ -48,6 +54,17 @@ struct OnboardingView: View {
                           detail: "Needed only when a task falls back to screenshots. After you turn it on, "
                                 + "macOS may offer to Quit & Reopen Saarthi: click it.",
                           button: "Open Screen Recording settings", action: Permissions.requestScreenRecording)
+            PermissionRow(ok: perms.microphone, title: "Microphone",
+                          detail: "Optional, for talking to Saarthi: hold \(settings.hotKeyLabel) and speak. "
+                                + "Audio is recorded only while you hold it.",
+                          button: Mic.status == .notDetermined ? "Allow microphone" : "Open Microphone settings",
+                          action: { Mic.request { _ in perms.refresh() } })
+            if settings.sttEngine == "apple" {
+                PermissionRow(ok: perms.speech, title: "Speech Recognition",
+                              detail: "For Apple's on-device recognizer (Settings > Voice). Audio stays on this Mac.",
+                              button: SpeechAuth.status == .notDetermined ? "Allow speech recognition" : "Open Speech Recognition settings",
+                              action: { SpeechAuth.request { _ in perms.refresh() } })
+            }
             PermissionRow(ok: engine.hasKey, title: "OpenAI API key",
                           detail: "Needed for anything beyond fixed phrases like \"volume 30\". Stored in your Keychain.",
                           button: "Add key in Settings", action: openSettings)
@@ -110,6 +127,7 @@ struct PermissionRow: View {
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var engine: Engine
+    @ObservedObject var voice: VoiceController
     let reRegisterHotKey: () -> Bool
 
     var body: some View {
@@ -117,11 +135,13 @@ struct SettingsView: View {
             GeneralTab(settings: settings, engine: engine).tabItem { Label("General", systemImage: "gearshape") }
             ShortcutTab(settings: settings, reRegister: reRegisterHotKey)
                 .tabItem { Label("Shortcut", systemImage: "keyboard") }
+            VoiceTab(settings: settings, engine: engine, voice: voice)
+                .tabItem { Label("Voice", systemImage: "mic") }
             RemoteTab(settings: settings, engine: engine).tabItem { Label("Phone", systemImage: "iphone") }
             EngineTab(engine: engine).tabItem { Label("Engine", systemImage: "cpu") }
         }
         .padding(18)
-        .frame(width: 560, height: 470)
+        .frame(width: 560, height: 520)
     }
 }
 
@@ -248,6 +268,76 @@ struct ShortcutTab: View {
             (settings.hotKeyCode, settings.hotKeyMods, settings.hotKeyLabel) = old
             _ = reRegister()
         }
+    }
+}
+
+struct VoiceTab: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var engine: Engine
+    @ObservedObject var voice: VoiceController
+    @State private var words = AppSettings.shared.voiceWords
+    @State private var saved = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Hold \(settings.hotKeyLabel) to talk (a tap still opens Saarthi)", isOn: $settings.holdToTalk)
+                Picker("Speech to text", selection: $settings.sttEngine) {
+                    Text("OpenAI gpt-transcribe: English, Hindi, Hinglish (about $0.27 per hour of speech)").tag("openai")
+                    Text("Apple, on this Mac: free and private, one language").tag("apple")
+                }
+                if settings.sttEngine == "apple" {
+                    Picker("Language", selection: $settings.appleLocale) {
+                        Text("English (India)").tag("en-IN")
+                        Text("Hindi (India)").tag("hi-IN")
+                    }
+                    Text(SpeechAuth.onDevice(settings.appleLocale)
+                         ? "On-device recognition is installed for this language."
+                         : "Not installed on this Mac. Turn on Dictation for this language in System Settings > Keyboard, then check again.")
+                        .font(.caption).foregroundStyle(SpeechAuth.onDevice(settings.appleLocale) ? Color.secondary : Color.orange)
+                    Text("The phone always uses OpenAI: Apple's recognizer only hears this Mac's microphone.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Stepper(value: $settings.voiceRunDelay, in: 1...6, step: 1) {
+                    Text("Show what I said for \(Int(settings.voiceRunDelay)) s before running it")
+                }
+            } header: { Text("Talking") }
+
+            Section {
+                TextField("Names", text: $words, prompt: Text("Rahul, report.pdf, Mummy, Jira"), axis: .vertical)
+                    .lineLimit(2...4)
+                HStack {
+                    Button("Save") {
+                        settings.voiceWords = words
+                        saved = "Saved. The engine restarts to use them (between tasks)."
+                        engine.restartSoon()
+                    }.disabled(words == settings.voiceWords)
+                    Text(saved).font(.caption).foregroundStyle(.secondary)
+                }
+                Text("People, files and apps that must come out spelled exactly. Comma-separated. Apps that are open are added by themselves.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("Names to keep exact") }
+
+            Section {
+                Toggle("Mute spoken replies", isOn: $settings.voiceMuted)
+                Picker("Speak", selection: $settings.speakMode) {
+                    Text("For tasks I start by voice").tag("voice")
+                    Text("For every task").tag("always")
+                }.disabled(settings.voiceMuted)
+                Text("Only short things: the result, approval questions and errors, never the log. "
+                     + "Uses an Indian English voice when this Mac has one.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Test voice") { voice.speak("Namaste! Send the email to Rahul with report.pdf attached?") }
+                    .disabled(settings.voiceMuted)
+            } header: { Text("Spoken replies") }
+
+            Section {
+                Text("Saying “yes” or “no” answers safe approvals only. Risky steps (delete, send, rm…) always need a "
+                     + "click or a tap, so a TV or a stray “yes” can never approve them. Saying “stop” stops a running task.")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+            } header: { Text("Voice and approvals") }
+        }
+        .formStyle(.grouped)
     }
 }
 

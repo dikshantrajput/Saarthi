@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from saarthi import overlay_client as fx
+from saarthi.intents import describe
 from saarthi.keyboard import press_combo, type_text
 from saarthi.macos import (
     HOME,
@@ -27,16 +28,20 @@ def fn(name: str, description: str, props: dict) -> dict:
 
 
 NSTR = {"type": ["string", "null"]}
+# A short sentence for the approval card and for speaking it aloud (intents.py). Only on the calls a
+# template can't describe; the rest get templates. Few words: it is written on every such call.
+INTENT = {"type": "string", "description": "what this does for the user, under 12 plain words, no code, "
+          "e.g. 'Send the email to Rahul with report.pdf attached'"}
 TOOLS = [
     # one-shot, no UI
     fn("run_shell", "Run a zsh command (cwd = home) and get its output. Prefer this for anything a CLI can do: "
        "files (mdfind, ls, mkdir, cp), system (pmset, networksetup, defaults read), media (ffmpeg), "
        "clipboard (pbcopy/pbpaste), apps (open -a). Exit code 0 with no output means success.",
-       {"command": {"type": "string"}}),
+       {"command": {"type": "string"}, "intent": INTENT}),
     fn("run_applescript", "Run AppleScript via osascript and return its output. Best for scriptable apps "
        "(Notes, Mail, Calendar, Reminders, Finder, Music, Spotify, Safari, Chrome, System Events). "
        "Check app_dictionary first if unsure of the exact commands.",
-       {"script": {"type": "string"}}),
+       {"script": {"type": "string"}, "intent": INTENT}),
     fn("app_dictionary", "Read-only. Show an app's AppleScript dictionary (commands, classes, properties). "
        "Use query to filter, e.g. app='Notes', query='note'.",
        {"app": {"type": "string"}, "query": NSTR}),
@@ -52,12 +57,14 @@ TOOLS = [
        "e.g. 'File > Export...   [cmd+shift+e]'. Use query to filter.",
        {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "query": NSTR}),
     fn("press_menu", "Click a menu-bar command by path, e.g. 'View > Show Sidebar'. Brings the app to front.",
-       {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "path": {"type": "string"}}),
+       {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "path": {"type": "string"},
+        "intent": INTENT}),
     # accessibility tree
     fn("get_ui", "Read-only. List named, visible elements (buttons, links, fields, text) of an app's front window "
        "from the accessibility tree, numbered [id]. Use query to filter. Call again after the UI changes.",
        {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "query": NSTR}),
-    fn("press", "Press a button/link/checkbox/tab by its [id] from the last get_ui.", {"id": {"type": "integer"}}),
+    fn("press", "Press a button/link/checkbox/tab by its [id] from the last get_ui.",
+       {"id": {"type": "integer"}, "intent": INTENT}),
     fn("highlight", "Draw a labelled box around an element [id] from the last get_ui, to show the user where "
        "something is. Changes nothing. Use for 'show me / where is / highlight / point at' requests; call it "
        "several times to mark several things.",
@@ -69,7 +76,7 @@ TOOLS = [
        {"id": {"type": "integer"}, "text": {"type": "string"}, "submit": {"type": "boolean"}}),
     # raw input
     fn("key", "Press a key combo in the frontmost app, e.g. 'cmd+n', 'cmd+shift+t', 'return', 'escape'.",
-       {"combo": {"type": "string"}}),
+       {"combo": {"type": "string"}, "intent": INTENT}),
     fn("type_text", "Type text at the current keyboard focus.", {"text": {"type": "string"}}),
     fn("media_key", "Press the keyboard's media key: pauses/resumes/skips whatever is playing (YouTube in any "
        "browser, Spotify, Music). play_pause toggles. Prefer this over finding a Pause button.",
@@ -122,7 +129,9 @@ Rules:
 - If a tool fails twice the same way, switch route instead of repeating it.
 - Pausing, resuming or skipping media (YouTube, Spotify, Music): media_key, nothing else.
 - Chrome blocks AppleScript "execute javascript" by default; don't use it.
-- Finish with the done tool (in the same reply as your last action). Don't ask the user questions."""
+- Finish with the done tool (in the same reply as your last action). Don't ask the user questions.
+- `intent` is read to the user when they approve the step: say what it achieves in their terms
+  ("Move report.pdf to the Trash", "Send the email to Rahul"), never the command itself."""
 
 
 READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "wait", "use_screen",
@@ -134,7 +143,7 @@ BY_ELEMENT = {"press", "fill", "highlight"}  # take an [id] from the latest UI l
 
 
 def label_for(name: str, a: dict, ax) -> str:
-    args = ", ".join(f"{k}={v!r}" for k, v in a.items() if v is not None)
+    args = ", ".join(f"{k}={v!r}" for k, v in a.items() if v is not None and k != "intent")
     s = f"{name}({args})"
     if name in ("press", "fill") and ax is not None and ax.label_of(int(a.get("id", -1))):
         s += f"  -> {ax.label_of(int(a['id']))!r}"
@@ -145,9 +154,10 @@ def gate(io, name: str, a: dict, ax) -> tuple[bool, str | None]:
     """Ask the person when needed. Risky calls always ask, even with --auto.
     Returns (approved, reason); reason None means stop the whole run."""
     label = label_for(name, a, ax)
-    risk = risk_reason(name, a, ax.label_of if ax is not None else None)
+    label_of = ax.label_of if ax is not None else None
+    risk = risk_reason(name, a, label_of)
     if risk or name not in NO_ASK:
-        approved, reason = io.confirm(label, risk)
+        approved, reason = io.confirm(label, risk, describe(name, a, label_of))
         if not approved:
             return False, reason
         if not risk and getattr(io, "auto", False):  # approved without a prompt: still show it

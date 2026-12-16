@@ -12,8 +12,9 @@ struct LogLine: Identifiable {
 struct PendingAsk: Identifiable, Equatable {
     let id: String
     let kind: String
-    let label: String
+    let label: String   // the raw tool call
     let risk: String
+    var intent: String = ""  // the same step as one plain question: "Send the email to Rahul?"
 }
 
 /// The mascot's pose, from what the engine is doing. "listening" is set by the popover while
@@ -51,6 +52,15 @@ final class Engine: ObservableObject {
     /// Called when a new card arrives, so the app can show the popover.
     var onAsk: ((PendingAsk) -> Void)?
     var onTaskEnd: (() -> Void)?
+    /// What the engine made of an utterance (the "heard" event).
+    var onHeard: (([String: Any]) -> Void)?
+    /// A short sentence worth saying aloud (an approval question, the result, an error), and
+    /// whether the task it belongs to was started by voice.
+    var onSpeak: ((String, Bool) -> Void)?
+    /// The engine (re)started: anything it was transcribing is lost.
+    var onEngineStart: (() -> Void)?
+    /// The running task was started by voice: its approvals and result are spoken.
+    @Published private(set) var taskByVoice = false
 
     private let settings: AppSettings
     private var proc: Process?
@@ -219,6 +229,7 @@ final class Engine: ObservableObject {
         env["OPENAI_MODEL"] = settings.model
         env["SAARTHI_EFFORT"] = settings.effort
         env["SAARTHI_REVIEW"] = settings.review ? "1" : "0"
+        env["SAARTHI_VOICE_WORDS"] = settings.voiceWords  // names transcription must keep exact
         if settings.recordingMode { env["SAARTHI_OVERLAY_RECORDABLE"] = "1" } else {
             env.removeValue(forKey: "SAARTHI_OVERLAY_RECORDABLE")
         }
@@ -237,10 +248,11 @@ final class Engine: ObservableObject {
         do { try h.write(contentsOf: data) } catch { /* the exit handler reports it */ }
     }
 
-    func run(_ text: String, dryRun: Bool) {
+    func run(_ text: String, dryRun: Bool, byVoice: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         banner = nil
+        taskByVoice = byVoice
         if case .crashed = state { restart() }
         if proc == nil { start() }
         let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
@@ -259,6 +271,21 @@ final class Engine: ObservableObject {
     func verdict(_ ask: PendingAsk, _ v: String) {
         send(["cmd": "answer", "pending": ask.id, "verdict": v])
         pending.removeAll { $0.id == ask.id }
+    }
+
+    /// An utterance: a recording to transcribe (OpenAI, in the engine) or text from Apple's recognizer.
+    /// The answer comes back as a "heard" event.
+    func voice(id: String, path: String? = nil, seconds: Double? = nil, text: String? = nil) {
+        var cmd: [String: Any] = ["cmd": "voice", "id": id]
+        if let path { cmd["path"] = path }
+        if let seconds { cmd["seconds"] = seconds }
+        if let text { cmd["text"] = text }
+        if state == .ready {
+            send(cmd)
+        } else {
+            onHeard?(["id": id, "action": "error", "text": "", "detail": "The engine isn't running.",
+                      "spoken": "The engine isn't running."])
+        }
     }
 
     func stopTask() {
@@ -344,6 +371,7 @@ final class Engine: ObservableObject {
             info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
             if settings.remoteOn { setRemote(on: true) }
             if let q = queued { queued = nil; send(q) }
+            onEngineStart?()
         case "status":
             updateStatus(ev)
         case "log":
@@ -366,6 +394,8 @@ final class Engine: ObservableObject {
             let text = s["final_text"] as? String ?? ""
             appendLog("■ \(outcome)\(text.isEmpty ? "" : ": \(text)")", outcome == "error" ? .error : .done)
             if outcome == "error" { banner = text }
+            if let said = ev["spoken"] as? String, !said.isEmpty { onSpeak?(said, taskByVoice) }
+            taskByVoice = false
             switch outcome {
             case "finished", "dry-run": setMascot(.done, for: 5)
             case "stopped", "aborted": setMascot(.idle)
@@ -376,10 +406,12 @@ final class Engine: ObservableObject {
             if restartWhenIdle { restart() }
         case "confirm", "verdict":
             let ask = PendingAsk(id: ev["pending"] as? String ?? "", kind: type,
-                                 label: ev["label"] as? String ?? "", risk: ev["risk"] as? String ?? "")
+                                 label: ev["label"] as? String ?? "", risk: ev["risk"] as? String ?? "",
+                                 intent: ev["intent"] as? String ?? "")
             pending.append(ask)
             setMascot(.paused)
             onAsk?(ask)
+            if let said = ev["spoken"] as? String, !said.isEmpty { onSpeak?(said, taskByVoice) }
         case "answered":
             let id = ev["pending"] as? String ?? ""
             if let res = ev["result"] as? String, pending.contains(where: { $0.id == id }) {
@@ -396,10 +428,22 @@ final class Engine: ObservableObject {
                 remoteError = err
                 appendLog("Phone remote: \(err)", .error)
             }
+        case "heard":
+            let action = ev["action"] as? String ?? ""
+            let said = ev["text"] as? String ?? ""
+            if action != "task" {
+                appendLog("🎤 \(said.isEmpty ? "" : "“\(said)” ")→ \(ev["detail"] as? String ?? action)",
+                          action == "refused" || action == "error" ? .error : .info)
+            }
+            onHeard?(ev)
         case "error":
             let text = ev["text"] as? String ?? "unknown error"
             appendLog(text, .error)
-            if (ev["where"] as? String) == "run" { banner = text }
+            if (ev["where"] as? String) == "run" {
+                banner = text
+                onSpeak?(text, taskByVoice)
+                taskByVoice = false
+            }
         default:
             break
         }
@@ -428,6 +472,7 @@ final class Engine: ObservableObject {
 
     private func resetRunState() {
         running = false
+        taskByVoice = false
         task = nil
         pending.removeAll()
         stopRequestedAt = nil

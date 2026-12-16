@@ -8,6 +8,9 @@ Defenses:
 - POSTs need a custom header plus a same-origin Origin, so other websites can't trigger them.
 - Risky actions always need a tap on the phone; no answer in time counts as "no".
 - There's one task at a time, a tasks-per-hour limit, and an audit log in runs/remote_audit.jsonl.
+- Voice (`POST /api/voice`): the same checks as every POST, a size cap, a recordings-per-hour
+  limit; the Mac transcribes, so the API key never leaves it. A spoken "yes" never approves a
+  risky step (session.RemoteIO.try_answer).
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +43,8 @@ STATIC_FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
 MAX_BODY = 16 * 1024
+MAX_AUDIO = 3 * 1024 * 1024   # a recording: ~60 s of the phone's AAC or Opus is well under this
+VOICE_PER_HOUR = 120          # transcriptions cost money: cap them like tasks
 LAN_SESSION_TTL = 12 * 3600  # phones paired over plain-HTTP LAN mode are logged out after 12 hours
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; connect-src 'self'; "
@@ -53,8 +59,11 @@ class App:
     """Everything the request handler needs, in one place."""
 
     def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, allow_users: set[str],
-                 live_view: bool, default_auto: bool, lan: bool = False):
+                 live_view: bool, default_auto: bool, lan: bool = False, transcribe=None):
         self.runner, self.bus, self.auth = runner, bus, auth
+        self.transcribe = transcribe  # (bytes, filename, seconds) -> voice.Transcript; None = OpenAI
+        self._voice_times: deque[float] = deque()
+        self._voice_lock = threading.Lock()
         self.runs_dir, self.allow_users = runs_dir, allow_users
         self.live_view, self.default_auto = live_view, default_auto
         self.lan = lan  # plain HTTP on the local network (testing only)
@@ -68,6 +77,16 @@ class App:
             self.runs_dir.mkdir(parents=True, exist_ok=True)
             with (self.runs_dir / "remote_audit.jsonl").open("a") as f:
                 f.write(json.dumps(rec) + "\n")
+
+    def voice_allowed(self) -> bool:
+        with self._voice_lock:
+            now = time.time()
+            while self._voice_times and now - self._voice_times[0] > 3600:
+                self._voice_times.popleft()
+            if len(self._voice_times) >= VOICE_PER_HOUR:
+                return False
+            self._voice_times.append(now)
+            return True
 
     def screenshot(self) -> bytes:
         with self._shot_lock:  # at most ~1.5 captures a second, whatever the phone asks for
@@ -219,7 +238,8 @@ class Handler(BaseHTTPRequestHandler):
         r = self.app.runner
         return {"version": __version__, "running": r.running, "task": r.task, "last_id": self.app.bus.last_id,
                 "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
-                "default_auto": self.app.default_auto}
+                "default_auto": self.app.default_auto,
+                "voice": self.app.transcribe is not None or bool(os.environ.get("OPENAI_API_KEY"))}
 
     def _events(self, since: int) -> None:
         """Server-sent events: the phone's EventSource reconnects by itself with Last-Event-ID."""
@@ -258,11 +278,13 @@ class Handler(BaseHTTPRequestHandler):
         session = self._session()
         if session is None:
             return
+        path = urlparse(self.path).path
+        if path == "/api/voice":
+            return self._voice(session)
         body = self._body()
         if body is None:
             self._json(400, {"error": "bad JSON body"})
             return
-        path = urlparse(self.path).path
         who = {**self._who(), "device": session["id"]}
 
         if path == "/api/task":
@@ -273,10 +295,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409 if err else 200, {"error": err} if err else {"ok": True})
         elif path == "/api/answer":
             pending = str(body.get("pending", ""))
-            payload = {k: body[k] for k in ("approved", "reason", "verdict") if k in body}
-            ok = self.app.runner.answer(pending, payload)
-            self.app.audit("answer", pending=pending, **payload, ok=ok, **who)
-            self._json(200 if ok else 410, {"ok": ok} if ok else {"error": "that question is no longer open"})
+            # "via": "voice" marks a spoken answer, which risky approvals refuse (session.try_answer)
+            payload = {k: body[k] for k in ("approved", "reason", "verdict", "via") if k in body}
+            err = self.app.runner.try_answer(pending, payload)
+            self.app.audit("answer", pending=pending, **payload, ok=err is None, **who)
+            self._json(200 if err is None else 410, {"ok": True} if err is None else {"error": err})
         elif path == "/api/stop":
             ok = self.app.runner.stop()
             self.app.audit("stop", ok=ok, **who)
@@ -287,6 +310,58 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
         else:
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+
+    def _voice_body(self) -> tuple[bytes, str, float | None] | None:
+        """(audio, filename, seconds) of an upload, or None after sending the error."""
+        from saarthi.voice import AUDIO_TYPES, MAX_SECONDS
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        ext = AUDIO_TYPES.get(ctype)
+        try:
+            n = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            n = -1
+        if ext is None:
+            self._json(415, {"error": f"unsupported audio type {ctype or '(none)'}"})
+        elif n <= 0:
+            self._json(411, {"error": "the recording is empty or has no length"})
+        elif n > MAX_AUDIO:
+            self.close_connection = True  # don't read megabytes we will refuse anyway
+            self._json(413, {"error": f"recording too large (max {MAX_AUDIO // (1024 * 1024)} MB)"})
+        else:
+            try:
+                secs = float(self.headers.get("X-Audio-Seconds", ""))
+            except ValueError:
+                secs = None
+            if secs is not None and not 0 < secs <= MAX_SECONDS:
+                self.close_connection = True
+                self._json(413, {"error": f"recordings are limited to {MAX_SECONDS} s"})
+                return None
+            return self.rfile.read(n), f"speech.{ext}", secs
+        return None
+
+    def _voice(self, session: dict) -> None:
+        """A recording from the phone: transcribe it here, then do what it says (voice.handle_utterance)."""
+        from saarthi import voice
+        from saarthi.errors import friendly
+        who = {**self._who(), "device": session["id"]}
+        upload = self._voice_body()
+        if upload is None:
+            return
+        if not self.app.voice_allowed():
+            self._json(429, {"error": f"limit of {VOICE_PER_HOUR} voice requests per hour reached"})
+            return
+        data, filename, secs = upload
+        try:
+            t = (self.app.transcribe or voice.transcribe)(data, filename, secs)
+        except Exception as e:
+            self.app.audit("voice", ok=False, error=friendly(e)[:200], **who)
+            self._json(502, {"error": friendly(e)})
+            return
+        voice.record_usage(self.app.runs_dir, t, "phone")
+        result = voice.handle_utterance(self.app.runner, t.text)
+        self.app.audit("voice", ok=True, text=t.text[:300], action=result["action"], seconds=t.seconds, **who)
+        self._json(200, {**result, "seconds": t.seconds, "cost_usd": t.cost_usd, "languages": t.languages})
 
 
 def client_allowed_on_lan(ip: str) -> bool:

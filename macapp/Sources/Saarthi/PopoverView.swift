@@ -12,9 +12,8 @@ struct PopoverView: View {
     @ObservedObject var engine: Engine
     @ObservedObject var settings: AppSettings
     @ObservedObject var perms: PermissionWatch
+    @ObservedObject var voice: VoiceController
     let actions: AppActions
-    @State private var text = ""
-    @State private var dryRun = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -23,7 +22,8 @@ struct PopoverView: View {
             banners
             if !engine.pending.isEmpty {
                 ForEach(engine.pending) { ask in
-                    AskCard(ask: ask, engine: engine, afterAnswer: { if engine.running { actions.handBackFocus() } })
+                    AskCard(ask: ask, engine: engine, hotKey: settings.holdToTalk ? settings.hotKeyLabel : nil,
+                            afterAnswer: { if engine.running { actions.handBackFocus() } })
                 }
             }
             taskField
@@ -46,6 +46,14 @@ struct PopoverView: View {
                 }
             }
             Spacer()
+            Button(action: {
+                settings.voiceMuted.toggle()
+                if settings.voiceMuted { voice.stopSpeaking() }
+            }) {
+                Image(systemName: settings.voiceMuted ? "speaker.slash" : (voice.speaking ? "speaker.wave.2.fill" : "speaker.wave.2"))
+            }
+            .buttonStyle(.borderless)
+            .help(settings.voiceMuted ? "Spoken replies are off" : "Spoken replies are on (click to mute)")
             Menu {
                 Button("Settings…", action: actions.openSettings)
                 Button("Setup & permissions…", action: actions.openSetup)
@@ -61,7 +69,8 @@ struct PopoverView: View {
     /// Listening while the person types a task; otherwise whatever the engine is doing.
     private var mascotState: MascotState {
         if case .crashed = engine.state { return .error }
-        if !engine.running && engine.mascot == .idle && !text.isEmpty { return .listening }
+        if voice.phase != .idle { return .listening }
+        if !engine.running && engine.mascot == .idle && !voice.draft.isEmpty { return .listening }
         return engine.mascot
     }
 
@@ -103,22 +112,40 @@ struct PopoverView: View {
         }
     }
 
+    private var placeholder: String {
+        if engine.running { return engine.task ?? "" }
+        switch voice.phase {
+        case .listening: return "Listening…"
+        case .transcribing: return "Transcribing…"
+        case .idle: return settings.holdToTalk ? "What should I do? Type, or hold \(settings.hotKeyLabel) and speak"
+            : "What should I do? e.g. volume 30"
+        }
+    }
+
     private var taskField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                TextField(engine.running ? (engine.task ?? "") : "What should I do? e.g. volume 30", text: $text)
+                TextField(placeholder, text: $voice.draft)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 14))
                     .focused($focused)
                     .disabled(engine.running)  // keystrokes the agent sends must never land here
-                    .onSubmit(submit)
-                Button("Run", action: submit)
+                    .onSubmit { voice.submit() }
+                    .onChange(of: voice.draft) { _ in voice.draftEdited() }
+                MicButton(voice: voice).disabled(engine.state != .ready)
+                Button("Run") { voice.submit() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(engine.running || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(engine.running || voice.draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let ends = voice.countdownEnds {
+                CountdownBar(ends: ends, cancel: { voice.cancelCountdown(); focused = true }, runNow: { voice.runNow() })
+            }
+            if let f = voice.feedback {
+                Text(f).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 14) {
                 Toggle("Auto-approve safe steps", isOn: $settings.autoApprove)
-                Toggle("Dry run", isOn: $dryRun)
+                Toggle("Dry run", isOn: $voice.dryRun)
                 Spacer()
             }
             .toggleStyle(.checkbox).font(.caption)
@@ -150,13 +177,52 @@ struct PopoverView: View {
         }
     }
 
-    private func submit() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !engine.running else { return }
-        text = ""
-        actions.handBackFocus()
-        // Let the app that was in front get focus back before the planner looks at it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { engine.run(t, dryRun: dryRun) }
+}
+
+/// Hold to talk; release to send. (The shortcut does the same from anywhere.)
+struct MicButton: View {
+    @ObservedObject var voice: VoiceController
+    @State private var holding = false
+
+    var body: some View {
+        Image(systemName: voice.phase == .listening ? "mic.fill" : (voice.phase == .transcribing ? "ellipsis" : "mic"))
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(voice.phase == .listening ? Color.white : Color.primary)
+            .frame(width: 30, height: 24)
+            .background(voice.phase == .listening ? Color.red : Color.secondary.opacity(0.15),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    if !holding { holding = true; voice.startListening() }
+                }
+                .onEnded { _ in
+                    holding = false
+                    voice.stopListening()
+                })
+            .help("Hold to talk, release to send")
+    }
+}
+
+/// "Running in 3 s": the heard task is in the field; Cancel (or editing it, or closing the popover) keeps it from running.
+struct CountdownBar: View {
+    let ends: Date
+    let cancel: () -> Void
+    let runNow: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform").foregroundStyle(Color.accentColor)
+            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+                let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))
+                Text("Heard you. Running in \(left) s…").font(.callout)
+            }
+            Spacer()
+            Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+            Button("Run now", action: runNow).buttonStyle(.borderedProminent)
+        }
+        .padding(8)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -183,6 +249,7 @@ struct Banner: View {
 struct AskCard: View {
     let ask: PendingAsk
     @ObservedObject var engine: Engine
+    let hotKey: String?  // shown in the "say yes or no" hint when hold-to-talk is on
     let afterAnswer: () -> Void
     @State private var reason = ""
 
@@ -196,14 +263,21 @@ struct AskCard: View {
                     Button("No") { engine.verdict(ask, "n"); afterAnswer() }
                 }
             } else {
-                if ask.risk.isEmpty {
-                    Text("Run this step?").font(.headline)
-                } else {
-                    Label("⚠ \(ask.risk). Check before allowing.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.headline).foregroundStyle(.orange).labelStyle(.titleOnly)
+                if !ask.risk.isEmpty {
+                    Text("⚠ \(ask.risk). Check before allowing.").font(.callout.weight(.semibold)).foregroundStyle(.orange)
                 }
-                Text(ask.label).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                    .lineLimit(6).frame(maxWidth: .infinity, alignment: .leading)
+                Text(ask.intent.isEmpty ? "Run this step?" : ask.intent).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("Exact step") {
+                    Text(ask.label).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        .lineLimit(8).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.caption)
+                if let hotKey {
+                    Text(ask.risk.isEmpty ? "Or hold \(hotKey) and say “yes” or “no”."
+                         : "Risky step: click to answer. Voice can't approve it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 TextField("Reason if you reject (shown to the AI; empty = stop the task)", text: $reason)
                     .textFieldStyle(.roundedBorder).font(.caption)
                 HStack {
@@ -264,7 +338,16 @@ struct LogView: View {
 /// get in the way of the clicks and keys the agent sends; Stop works with one click.
 struct HUDView: View {
     @ObservedObject var engine: Engine
+    @ObservedObject var voice: VoiceController
     let openPopover: () -> Void
+
+    private var subtitle: String {
+        switch voice.phase {
+        case .listening: return "🎤 Listening… say “stop” to stop"
+        case .transcribing: return "🎤 …"
+        case .idle: return voice.feedback ?? engine.log.last?.text ?? ""
+        }
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -272,7 +355,7 @@ struct HUDView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(engine.pending.isEmpty ? (engine.task ?? "Working…") : "Waiting for your answer")
                     .font(.callout.weight(.semibold)).lineLimit(1)
-                Text(engine.log.last?.text ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 6)
             if !engine.pending.isEmpty {

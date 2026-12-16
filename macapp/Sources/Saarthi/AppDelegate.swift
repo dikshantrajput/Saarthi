@@ -16,6 +16,7 @@ final class FirstClickHostingView<V: View>: NSHostingView<V> {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let settings = AppSettings.shared
     lazy var engine = Engine(settings: settings)
+    lazy var voice = VoiceController(settings: settings, engine: engine)
     let perms = PermissionWatch()
 
     private var statusItem: NSStatusItem!
@@ -24,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var settingsWindow: NSWindow?
     private var setupWindow: NSWindow?
     private var hotKey: HotKey!
+    private var holdTimer: DispatchWorkItem?   // a press that may turn into push to talk
+    private var talking = false                // push to talk from the shortcut is on
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -46,9 +49,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.animates = false
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: PopoverView(engine: engine, settings: settings, perms: perms, actions: actions))
+            rootView: PopoverView(engine: engine, settings: settings, perms: perms, voice: voice, actions: actions))
 
-        hotKey = HotKey { [weak self] in self?.togglePopover() }
+        voice.runTask = { [weak self] text, dryRun, byVoice in
+            guard let self else { return }
+            self.handBackFocus()
+            // Let the app that was in front get focus back before the planner looks at it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun, byVoice: byVoice) }
+        }
+        engine.onEngineStart = { [weak self] in self?.voice.engineRestarted() }
+
+        hotKey = HotKey(onPress: { [weak self] in self?.hotKeyDown() },
+                        onRelease: { [weak self] in self?.hotKeyUp() })
         registerHotKey()
 
         engine.onAsk = { [weak self] _ in self?.showPopover() }
@@ -144,6 +156,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    // MARK: the shortcut: tap to open, hold to talk
+
+    /// A tap opens or closes the popover, as before. Held for 0.3 s, it listens until released.
+    private func hotKeyDown() {
+        guard holdTimer == nil, !talking else { return }  // ignore key repeat
+        guard settings.holdToTalk else { togglePopover(); return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.holdTimer = nil
+            self.talking = true
+            // During a task the popover stays shut (the agent is working on the app in front);
+            // the floating strip shows that Saarthi is listening.
+            if !self.engine.running { self.showPopover() }
+            self.voice.startListening()
+        }
+        holdTimer = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+
+    private func hotKeyUp() {
+        if let w = holdTimer {  // released quickly: a tap
+            w.cancel()
+            holdTimer = nil
+            togglePopover()
+            return
+        }
+        if talking {
+            talking = false
+            voice.stopListening()
+        }
+    }
+
+    /// Closing the popover (Esc, clicking elsewhere) cancels a heard task that hasn't run yet.
+    func popoverDidClose(_ notification: Notification) {
+        voice.cancelCountdown()
+    }
+
     @objc private func openFromMenu() { showPopover() }
     @objc private func settingsFromMenu() { showSettings() }
     @objc private func setupFromMenu() { showSetup() }
@@ -189,7 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             p.canHide = false  // stays when we hide the app to hand focus back
             p.isMovableByWindowBackground = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            p.contentView = FirstClickHostingView(rootView: HUDView(engine: engine, openPopover: { [weak self] in self?.showPopover() }))
+            p.contentView = FirstClickHostingView(rootView: HUDView(engine: engine, voice: voice,
+                                                                    openPopover: { [weak self] in self?.showPopover() }))
             hud = p
         }
         guard let p = hud else { return }
@@ -217,7 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
         if settingsWindow == nil {
             settingsWindow = makeWindow("Saarthi Settings", SettingsView(
-                settings: settings, engine: engine, reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false }))
+                settings: settings, engine: engine, voice: voice,
+                reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false }))
         }
         bringForward(settingsWindow)
     }
@@ -226,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
         if setupWindow == nil {
             setupWindow = makeWindow("Set up Saarthi", OnboardingView(
-                perms: perms, engine: engine,
+                perms: perms, engine: engine, settings: settings,
                 openSettings: { [weak self] in self?.showSettings() },
                 done: { [weak self] in
                     self?.settings.onboarded = true

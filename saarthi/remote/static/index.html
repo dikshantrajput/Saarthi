@@ -16,7 +16,10 @@
 <body>
   <header>
     <div class="brand"><span id="dot" class="dot" title="connection"></span> Saarthi</div>
-    <div id="mac" class="mac">connecting…</div>
+    <div class="right">
+      <button type="button" id="mute" class="link icon" title="Spoken replies on or off" aria-pressed="false">🔈</button>
+      <div id="mac" class="mac">connecting…</div>
+    </div>
   </header>
 
   <!-- shown until this browser is paired -->
@@ -37,10 +40,16 @@
         <label class="toggle"><input type="checkbox" id="auto"> Auto-approve safe actions</label>
         <label class="toggle"><input type="checkbox" id="dry"> Dry run</label>
       </div>
+      <div id="voicebar" class="voicebar" hidden>
+        <span id="voicebar-text"></span>
+        <button type="button" id="voice-cancel" class="secondary">Cancel</button>
+        <button type="button" id="voice-now" class="primary">Run now</button>
+      </div>
       <div class="row">
-        <button type="button" id="mic" class="secondary" hidden>🎤 Speak</button>
+        <button type="button" id="mic" class="secondary" hidden>🎤 Hold or tap to talk</button>
         <button type="submit" id="run" class="primary">Run</button>
       </div>
+      <p id="mic-note" class="muted" hidden></p>
     </form>
 
     <button id="stop" class="stop" hidden>■ STOP</button>
@@ -73,8 +82,9 @@
   <template id="confirm-tpl">
     <div class="card prompt">
       <div class="risk"></div>
-      <h3>Allow this action?</h3>
-      <pre class="label"></pre>
+      <h3 class="intent">Allow this action?</h3>
+      <details><summary class="muted">Exact step</summary><pre class="label"></pre></details>
+      <div class="voice-hint muted"></div>
       <div class="countdown muted"></div>
       <div class="row">
         <button class="allow primary">Allow</button>

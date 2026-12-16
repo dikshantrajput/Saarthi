@@ -9,6 +9,7 @@ import time
 
 from saarthi import overlay_client as fx
 from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.intents import describe_screen
 from saarthi.keyboard import Modifiers, map_key, type_text
 from saarthi.runlog import describe
 from saarthi.safety import RISKY_KEYS
@@ -134,7 +135,7 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
         if name == "wait":
             io.say(f"    {label}")
         else:
-            approved, _ = io.confirm(label, risk)
+            approved, _ = io.confirm(label, risk, describe_screen(name, inp))
             if not approved:
                 state["rejected"] = label
                 return False
@@ -151,7 +152,8 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
 
     def approve_safety(call) -> bool:
         msgs = "; ".join(f"[{c.code}] {c.message}" for c in call.pending_safety_checks)
-        return io.confirm(f"continue despite the model's safety check: {msgs}", "safety check")[0]
+        return io.confirm(f"continue despite the model's safety check: {msgs}", "safety check",
+                          "Continue even though the model flagged a safety check?")[0]
 
     base: dict = dict(model=args.model, tools=[{"type": "computer"}], instructions=PROMPT)
     if args.screen_effort:

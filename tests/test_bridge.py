@@ -267,7 +267,7 @@ class StdoutStaysCleanTests(unittest.TestCase):
             "    print('python noise'); os.system('echo child noise')\n"
             "    orig(self, lines)\n"
             "bridge.Bridge.serve = serve\n"
-            "bridge.Bridge.__init__.__defaults__ = (None, bridge.make_bridge_args, None, bridge.permissions)\n"
+            "bridge.Bridge.__init__.__defaults__ = (None, bridge.make_bridge_args, None, bridge.permissions, None)\n"
             "from saarthi.cli import main; main(['bridge'])\n"
         )
         with tempfile.TemporaryDirectory() as tmp:

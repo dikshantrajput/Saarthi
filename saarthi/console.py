@@ -15,11 +15,14 @@ class ConsoleIO:
         """Called between steps and before every action. The remote IO raises
         KeyboardInterrupt here when Stop is pressed; in a terminal, Ctrl+C does that."""
 
-    def confirm(self, label: str, risk: str) -> tuple[bool, str | None]:
+    def confirm(self, label: str, risk: str, intent: str = "") -> tuple[bool, str | None]:
         """Returns (approved, reason). reason None = stop the whole run.
-        Risky actions always ask, even in auto mode, and need an explicit y."""
+        Risky actions always ask, even in auto mode, and need an explicit y.
+        intent: the same step as one plain question (intents.py), shown above the raw call."""
         if not risk and self.auto:
             return True, ""
+        if intent:
+            print(f"    {intent}")
         warn = f"  ⚠ {risk}, confirm" if risk else ""
         opts = "[y / n]" if risk else "[Enter=yes / a=yes to all / n=reject]"
         ans = input(f"    run {label}?{warn} {opts} ").strip().lower()

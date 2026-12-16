@@ -19,6 +19,14 @@ final class AppSettings: ObservableObject {
     @Published var remoteMode: String { didSet { d.set(remoteMode, forKey: "remoteMode") } }
     @Published var remoteAllowUser: String { didSet { d.set(remoteAllowUser, forKey: "remoteAllowUser") } }
     @Published var onboarded: Bool { didSet { d.set(onboarded, forKey: "onboarded") } }
+    // voice
+    @Published var holdToTalk: Bool { didSet { d.set(holdToTalk, forKey: "holdToTalk") } }
+    @Published var sttEngine: String { didSet { d.set(sttEngine, forKey: "sttEngine") } }      // openai | apple
+    @Published var appleLocale: String { didSet { d.set(appleLocale, forKey: "appleLocale") } }  // en-IN | hi-IN
+    @Published var voiceWords: String { didSet { d.set(voiceWords, forKey: "voiceWords") } }    // names to keep exact
+    @Published var voiceMuted: Bool { didSet { d.set(voiceMuted, forKey: "voiceMuted") } }
+    @Published var speakMode: String { didSet { d.set(speakMode, forKey: "speakMode") } }       // voice | always
+    @Published var voiceRunDelay: Double { didSet { d.set(voiceRunDelay, forKey: "voiceRunDelay") } }
 
     static let defaultModel = "gpt-6.1-terra"
     static let efforts = ["low", "medium", "high"]
@@ -28,6 +36,8 @@ final class AppSettings: ObservableObject {
             "model": Self.defaultModel, "effort": "low", "autoApprove": false, "review": false,
             "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
+            "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
+            "voiceMuted": false, "speakMode": "voice", "voiceRunDelay": 3.0,
         ])
         model = d.string(forKey: "model") ?? Self.defaultModel
         effort = d.string(forKey: "effort") ?? "low"
@@ -41,6 +51,13 @@ final class AppSettings: ObservableObject {
         remoteMode = d.string(forKey: "remoteMode") ?? "tailscale"
         remoteAllowUser = d.string(forKey: "remoteAllowUser") ?? ""
         onboarded = d.bool(forKey: "onboarded")
+        holdToTalk = d.bool(forKey: "holdToTalk")
+        sttEngine = d.string(forKey: "sttEngine") ?? "openai"
+        appleLocale = d.string(forKey: "appleLocale") ?? "en-IN"
+        voiceWords = d.string(forKey: "voiceWords") ?? ""
+        voiceMuted = d.bool(forKey: "voiceMuted")
+        speakMode = d.string(forKey: "speakMode") ?? "voice"
+        voiceRunDelay = d.double(forKey: "voiceRunDelay")
     }
 }
 

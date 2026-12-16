@@ -8,6 +8,8 @@ import threading
 import time
 from collections import deque
 
+from saarthi.voice import VOICE_REFUSED, spoken_confirm, spoken_end
+
 
 class EventBus:
     """Numbered events kept in memory, so a phone that reconnects can catch up."""
@@ -40,8 +42,10 @@ class EventBus:
 
 
 class _Pending:
-    def __init__(self, kind: str):
+    def __init__(self, kind: str, data: dict):
         self.kind = kind
+        self.risk = data.get("risk") or ""
+        self.intent = data.get("intent") or ""
         self.done = threading.Event()
         self.answer: dict = {}
 
@@ -72,11 +76,13 @@ class RemoteIO:
         if self.stop_event.is_set():
             raise KeyboardInterrupt("stopped from the phone")
 
-    def confirm(self, label: str, risk: str) -> tuple[bool, str | None]:
+    def confirm(self, label: str, risk: str, intent: str = "") -> tuple[bool, str | None]:
         if not risk and self.auto:
             return True, ""
         self.checkpoint()
-        ans = self._ask("confirm", self.approval_timeout, label=label, risk=risk,
+        intent = intent or "Allow this step?"
+        ans = self._ask("confirm", self.approval_timeout, label=label, risk=risk, intent=intent,
+                        spoken=spoken_confirm(intent, risk),
                         notify=("Approval needed" + (f": {risk}" if risk else ""), "Open saarthi to allow or deny."))
         if ans is None:
             self.say(f"    no answer in {self.approval_timeout:.0f}s, so not running it; run stopped")
@@ -97,7 +103,7 @@ class RemoteIO:
 
     def _ask(self, kind: str, timeout: float, notify: tuple[str, str] | None = None, **data) -> dict | None:
         pid = f"{kind}-{next(self._ids)}"
-        p = _Pending(kind)
+        p = _Pending(kind, data)
         with self._lock:
             self._pending[pid] = p
         self.bus.publish(kind, pending=pid, timeout=timeout, **data)
@@ -114,13 +120,31 @@ class RemoteIO:
         return p.answer if answered else None
 
     def answer(self, pending_id: str, payload: dict) -> bool:
+        return self.try_answer(pending_id, payload) is None
+
+    def try_answer(self, pending_id: str, payload: dict) -> str | None:
+        """Answers an open question. Returns None, or why the answer was not taken.
+
+        The voice rule: an answer given by voice ({"via": "voice"}) is accepted for safe
+        confirms only. A risky one needs a click or tap, whatever was said, so a TV or a stray
+        "yes" can never delete or send anything."""
         with self._lock:
             p = self._pending.get(pending_id)
-        if p is None:
-            return False
-        p.answer = payload
-        p.done.set()
-        return True
+            if p is None:
+                return "That question was already answered or has expired."
+            if payload.get("via") == "voice" and (p.kind != "confirm" or p.risk):
+                return VOICE_REFUSED if p.risk else "Voice answers only approval questions."
+            p.answer = {k: v for k, v in payload.items() if k != "via"}
+            p.done.set()
+        return None
+
+    def open_confirm(self) -> dict | None:
+        """The approval question waiting for an answer, if any: {pending, risk, intent}."""
+        with self._lock:
+            for pid, p in self._pending.items():
+                if p.kind == "confirm" and not p.done.is_set():
+                    return {"pending": pid, "risk": p.risk, "intent": p.intent}
+        return None
 
     def stop(self) -> None:
         self.stop_event.set()
@@ -191,7 +215,8 @@ class Runner:
             io.say(f"Error: {summary['final_text']}")
         finally:
             keep = ("route", "outcome", "final_text", "verdict", "wall_secs", "model_calls", "actions")
-            self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary})
+            self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
+                             spoken=spoken_end(summary))
             self.task = None
 
     def stop(self) -> bool:
@@ -202,4 +227,13 @@ class Runner:
         return True
 
     def answer(self, pending_id: str, payload: dict) -> bool:
-        return self.io is not None and self.io.answer(pending_id, payload)
+        return self.try_answer(pending_id, payload) is None
+
+    def try_answer(self, pending_id: str, payload: dict) -> str | None:
+        """None when the answer was taken, otherwise why not (see RemoteIO.try_answer)."""
+        if self.io is None:
+            return "That question was already answered or has expired."
+        return self.io.try_answer(pending_id, payload)
+
+    def open_confirm(self) -> dict | None:
+        return self.io.open_confirm() if self.io is not None and self.running else None

@@ -45,8 +45,9 @@ saarthi --screen claude "..."                           # Claude computer use fo
 saarthi-report                                          # pass rate, time and cost per route and model
 ```
 
-Without `--auto`, every action that changes something asks first. Some actions ask even with
-`--auto`, and need an explicit `y`:
+Without `--auto`, every action that changes something asks first. Each question comes as a plain
+sentence ("Send the email to Rahul with report.pdf attached?") above the exact call. Some actions
+ask even with `--auto`, and need an explicit `y`:
 - destructive-looking commands (`rm`, `sudo`, `send`, `delete`, ...)
 - buttons and menus named like Delete, Send, Buy, Sign Out
 - delete key combos
@@ -64,10 +65,27 @@ Run `saarthi --help` for every option.
 It bundles its own Python, so it needs no setup beyond the macOS permissions. Building, signing,
 and opening an unsigned download are covered in [docs/mac-app.md](docs/mac-app.md).
 
+### Voice
+
+In the menu-bar app, **hold ⌥Space and speak**; let go to send. On the phone, tap 🎤. English, Hindi
+and Hinglish all work, and names you list in Settings stay spelled exactly.
+- **A task** you say appears in the task box for 3 seconds before it runs, so you can cancel a misheard one.
+- **"Stop"** (or "ruko", "bas") stops a running task.
+- **"Yes" / "no"** (or "haan", "nahi") answer *safe* approval questions. **Risky steps never take a
+  spoken answer: they need a click or a tap**, so a TV or a stray "yes" can't delete or send anything.
+  The engine enforces this, not just the buttons.
+- **Spoken replies:** Saarthi says the result, approval questions and errors, never the log, in an Indian
+  English voice when there is one. There's a mute toggle.
+
+Speech to text is OpenAI `gpt-transcribe` on the Mac: **$0.0045 a minute of speech** (about 27 cents an
+hour; a 3-second command costs $0.0002). The phone uploads its recording to the Mac, so the API key
+never leaves it. The Mac app can use Apple's on-device recognizer instead: free and private, but one
+language at a time. Details: [docs/mac-app.md](docs/mac-app.md#voice), [docs/remote.md](docs/remote.md#voice).
+
 ### Remote control from your phone
 
 `saarthi serve --tailscale` gives your phone a control page, from anywhere, over your private Tailscale network:
-- type or speak a task
+- type or speak a task (the Mac transcribes it)
 - watch the screen
 - approve risky steps
 - press **STOP**
@@ -98,7 +116,11 @@ SAARTHI_NTFY_URL=                   # saarthi serve: optional push alerts, https
 SAARTHI_CONFIG_DIR=~/.config/saarthi   # where paired-phone sessions are kept
 SAARTHI_API_TIMEOUT=90              # seconds per model call before retrying
 SAARTHI_REVIEW=0                    # 1 = ask "did it work?" after each task
+SAARTHI_STT_MODEL=gpt-transcribe     # speech to text for voice (phone and app)
+SAARTHI_VOICE_WORDS=                # names transcription must keep exact: "Rahul, report.pdf, Mummy"
 ```
+
+Voice usage (seconds, model, estimated cost, never what was said) goes to `runs/voice_usage.jsonl`.
 
 ### Recipes
 
@@ -166,6 +188,8 @@ saarthi/
   accessibility.py  accessibility tree and menu bar
   macos.py          shell, AppleScript, open, Spotlight, Shortcuts, sdef
   safety.py         what always needs a human yes
+  intents.py        approval questions in plain words ("Send the email to Rahul?")
+  voice.py          speech to text, the yes/no/stop words, what gets spoken
   keyboard.py       key names, typing, Accessibility permission check
   screen.py         capture and coordinate mapping
   console.py        terminal I/O (swap it out for a remote front end)
@@ -180,7 +204,7 @@ saarthi/
     system.py       keep-awake, Tailscale, ntfy alerts, screenshots
     static/         the phone page (plain HTML/CSS/JS, no build step)
 macapp/             the menu-bar app (SwiftUI, Swift package; built by scripts/build_app.sh)
-scripts/            build_app.sh: .app + .dmg with bundled Python, signing
+scripts/            build_app.sh: .app + .dmg with bundled Python, signing; voice_check.py: real-audio transcription check
 docs/               mac-app.md (menu-bar app), remote.md (phone control), troubleshooting.md (every error)
 tests/              unit tests; no API calls, nothing touches the Mac (remote tests use a local server)
 ```

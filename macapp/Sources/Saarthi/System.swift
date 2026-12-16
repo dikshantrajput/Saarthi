@@ -48,18 +48,23 @@ enum Permissions {
 }
 
 /// A system-wide shortcut through Carbon's RegisterEventHotKey, which needs no permission.
+/// It reports both key down and key up, for push to talk (hold) as well as a tap.
 final class HotKey {
     private var ref: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
-    private static var action: (() -> Void)?
+    private static var onPress: (() -> Void)?
+    private static var onRelease: (() -> Void)?
 
-    init(action: @escaping () -> Void) {
-        HotKey.action = action
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { HotKey.action?() }
+    init(onPress: @escaping () -> Void, onRelease: @escaping () -> Void) {
+        HotKey.onPress = onPress
+        HotKey.onRelease = onRelease
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
+            DispatchQueue.main.async { if released { HotKey.onRelease?() } else { HotKey.onPress?() } }
             return noErr
-        }, 1, &spec, nil, &handlerRef)
+        }, 2, &specs, nil, &handlerRef)
     }
 
     /// Returns false when macOS refuses it (another app has that shortcut).

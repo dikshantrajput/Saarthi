@@ -1,0 +1,430 @@
+import AVFoundation
+import AppKit
+import Speech
+
+/// Microphone permission. The app records; the engine never touches the mic.
+enum Mic {
+    static var status: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
+    static var granted: Bool { status == .authorized }
+    static let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+
+    /// Asks once (macOS shows its dialog); after a "Don't Allow" only System Settings can change it.
+    static func request(_ done: @escaping (Bool) -> Void = { _ in }) {
+        if status == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { done(ok) } }
+        } else {
+            Permissions.open(pane)
+            done(granted)
+        }
+    }
+}
+
+/// Speech Recognition permission, only for Apple's on-device recognizer.
+enum SpeechAuth {
+    static var status: SFSpeechRecognizerAuthorizationStatus { SFSpeechRecognizer.authorizationStatus() }
+    static var granted: Bool { status == .authorized }
+    static let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition"
+
+    static func request(_ done: @escaping (Bool) -> Void = { _ in }) {
+        if status == .notDetermined {
+            SFSpeechRecognizer.requestAuthorization { s in DispatchQueue.main.async { done(s == .authorized) } }
+        } else {
+            Permissions.open(pane)
+            done(granted)
+        }
+    }
+
+    static func onDevice(_ locale: String) -> Bool {
+        SFSpeechRecognizer(locale: Locale(identifier: locale))?.supportsOnDeviceRecognition ?? false
+    }
+}
+
+/// Records the default input to a 16 kHz mono WAV (what speech models want; ~32 KB a second),
+/// and hands every buffer to `onBuffer` (Apple's recognizer listens to the same audio).
+final class Recorder {
+    private let engine = AVAudioEngine()
+    private var file: AVAudioFile?
+    private var frames: AVAudioFramePosition = 0
+    private var url: URL?
+    private let lock = NSLock()
+    var onBuffer: ((AVAudioPCMBuffer) -> Void)?
+
+    static let rate = 16_000.0
+
+    func start() throws {
+        let input = engine.inputNode
+        let inFormat = input.outputFormat(forBus: 0)
+        guard inFormat.channelCount > 0, inFormat.sampleRate > 0 else {
+            throw NSError(domain: "Saarthi", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone found."])
+        }
+        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, channels: 1,
+                                            interleaved: false),
+              let converter = AVAudioConverter(from: inFormat, to: outFormat) else {
+            throw NSError(domain: "Saarthi", code: 2, userInfo: [NSLocalizedDescriptionKey: "Can't convert the microphone's audio."])
+        }
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("saarthi-\(UUID().uuidString).wav")
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Self.rate,
+                                       AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                                       AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        let f = try AVAudioFile(forWriting: u, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        lock.lock(); file = f; url = u; frames = 0; lock.unlock()
+
+        let ratio = Self.rate / inFormat.sampleRate
+        input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buf, _ in
+            guard let self else { return }
+            self.onBuffer?(buf)
+            let cap = AVAudioFrameCount(Double(buf.frameLength) * ratio) + 64
+            guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: cap) else { return }
+            var fed = false
+            var err: NSError?
+            converter.convert(to: out, error: &err) { _, status in
+                if fed { status.pointee = .noDataNow; return nil }
+                fed = true
+                status.pointee = .haveData
+                return buf
+            }
+            guard err == nil, out.frameLength > 0 else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            guard let file = self.file else { return }
+            do {
+                try file.write(from: out)
+                self.frames += AVAudioFramePosition(out.frameLength)
+            } catch {}
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            discard()
+            throw error
+        }
+    }
+
+    /// Stops and closes the file. Returns (file, seconds), or nil when nothing was recorded.
+    func stop() -> (URL, Double)? {
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        lock.lock()
+        defer { lock.unlock() }
+        let result = url.map { ($0, Double(frames) / Self.rate) }
+        file = nil  // closes it
+        url = nil
+        return result
+    }
+
+    func discard() {
+        if let (u, _) = stop() { try? FileManager.default.removeItem(at: u) }
+    }
+}
+
+/// Apple's recognizer, on this Mac only (requiresOnDeviceRecognition): free and private, but
+/// one language at a time and weaker on Hinglish than OpenAI's model.
+final class AppleTranscriber {
+    private var task: SFSpeechRecognitionTask?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var latest = ""
+    private var finished: ((String) -> Void)?
+    var onPartial: ((String) -> Void)?
+
+    /// Returns nil, or why it can't start.
+    func start(locale: String, words: [String]) -> String? {
+        guard let rec = SFSpeechRecognizer(locale: Locale(identifier: locale)), rec.isAvailable else {
+            return "Apple's speech recognizer isn't available for \(locale)."
+        }
+        guard rec.supportsOnDeviceRecognition else {
+            return "On-device recognition for \(locale) isn't installed. Turn on Dictation for that language in "
+                + "System Settings > Keyboard, or switch to OpenAI in Settings > Voice."
+        }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.requiresOnDeviceRecognition = true
+        req.shouldReportPartialResults = true
+        req.contextualStrings = Array(words.prefix(100))
+        req.addsPunctuation = true
+        request = req
+        latest = ""
+        task = rec.recognitionTask(with: req) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let r = result {
+                    self.latest = r.bestTranscription.formattedString
+                    self.onPartial?(self.latest)
+                    if r.isFinal { self.complete() }
+                } else if error != nil {
+                    self.complete()  // "no speech" and friends: whatever was heard so far
+                }
+            }
+        }
+        return nil
+    }
+
+    func append(_ buf: AVAudioPCMBuffer) { request?.append(buf) }
+
+    func finish(_ done: @escaping (String) -> Void) {
+        finished = done
+        request?.endAudio()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.complete() }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        request = nil
+        finished = nil
+    }
+
+    private func complete() {
+        guard let done = finished else { return }
+        finished = nil
+        task?.cancel()
+        task = nil
+        request = nil
+        done(latest)
+    }
+}
+
+/// Push to talk, the task field, and spoken replies.
+///
+/// - Hold the shortcut (or the mic button) to talk; release to send.
+/// - The engine decides what was meant (saarthi/voice.py): a task is shown in the field for a few
+///   seconds, then runs unless cancelled or edited; "stop" stops; "yes"/"no" answers a SAFE approval.
+///   Risky approvals refuse a spoken answer in the engine itself: they need a click.
+/// - Speaks only short things: the result, approval questions, errors. Never the log.
+final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    enum Phase { case idle, listening, transcribing }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published var draft = ""                 // the task field
+    @Published var dryRun = false
+    @Published private(set) var countdownEnds: Date?
+    @Published private(set) var feedback: String?   // what happened to the last utterance, briefly
+    @Published private(set) var speaking = false
+
+    /// Run a task the same way the Run button does (hand focus back, then run). Set by the app delegate.
+    var runTask: ((_ text: String, _ dryRun: Bool, _ byVoice: Bool) -> Void)?
+
+    private let settings: AppSettings
+    private let engine: Engine
+    private let recorder = Recorder()
+    private var apple: AppleTranscriber?
+    private let synth = AVSpeechSynthesizer()
+    private var heardDraft: String?
+    private var countdownTimer: Timer?
+    private var feedbackClear: DispatchWorkItem?
+    private var nextID = 0
+    private var files: [String: URL] = [:]
+    private var listenStarted = Date()
+
+    init(settings: AppSettings, engine: Engine) {
+        self.settings = settings
+        self.engine = engine
+        super.init()
+        synth.delegate = self
+        engine.onHeard = { [weak self] ev in self?.heard(ev) }
+        engine.onSpeak = { [weak self] text, byVoice in self?.speakEvent(text, byVoice: byVoice) }
+    }
+
+    /// The names to keep exact, as a list (Settings > Voice).
+    var words: [String] {
+        settings.voiceWords.split(whereSeparator: { $0 == "," || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    // MARK: listening
+
+    func startListening() {
+        guard phase == .idle else { return }
+        synth.stopSpeaking(at: .immediate)  // don't record our own voice
+        cancelCountdown()
+        // Without these keys in Info.plist macOS kills the app on first mic use (e.g. a `swift build` binary).
+        guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
+            show("Voice needs the built app (scripts/build_app.sh): this copy has no microphone permission text.")
+            return
+        }
+        switch Mic.status {
+        case .authorized: break
+        case .notDetermined:
+            Mic.request { [weak self] ok in self?.show(ok ? "Microphone allowed. Hold again to talk." : "Microphone not allowed.") }
+            return
+        default:
+            show("The microphone is off for Saarthi: System Settings > Privacy & Security > Microphone.")
+            return
+        }
+        recorder.onBuffer = nil
+        apple = nil
+        if settings.sttEngine == "apple" {
+            guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
+                show("Apple speech recognition needs the built app (scripts/build_app.sh).")
+                return
+            }
+            switch SpeechAuth.status {
+            case .authorized: break
+            case .notDetermined:
+                SpeechAuth.request { [weak self] ok in self?.show(ok ? "Speech recognition allowed. Hold again to talk." : "Speech recognition not allowed.") }
+                return
+            default:
+                show("Speech Recognition is off for Saarthi: System Settings > Privacy & Security > Speech Recognition.")
+                return
+            }
+            let a = AppleTranscriber()
+            if let err = a.start(locale: settings.appleLocale, words: words) {
+                show(err)
+                return
+            }
+            a.onPartial = { [weak self] text in
+                guard let self, self.phase != .idle, !self.engine.running else { return }
+                self.draft = text
+                self.heardDraft = text
+            }
+            apple = a
+            recorder.onBuffer = { [weak a] buf in a?.append(buf) }
+        }
+        do {
+            try recorder.start()
+        } catch {
+            apple?.cancel()
+            apple = nil
+            show("Couldn't start the microphone: \(error.localizedDescription)")
+            return
+        }
+        listenStarted = Date()
+        feedback = nil
+        phase = .listening
+    }
+
+    func stopListening() {
+        guard phase == .listening else { return }
+        let rec = recorder.stop()
+        let secs = rec?.1 ?? Date().timeIntervalSince(listenStarted)
+        if secs < 0.4 {
+            if let u = rec?.0 { try? FileManager.default.removeItem(at: u) }
+            apple?.cancel()
+            apple = nil
+            phase = .idle
+            show("Too short: hold the shortcut while you speak.")
+            return
+        }
+        phase = .transcribing
+        nextID += 1
+        let id = "v\(nextID)"
+        if let a = apple {
+            if let u = rec?.0 { try? FileManager.default.removeItem(at: u) }  // the text is all we need
+            a.finish { [weak self] text in
+                self?.apple = nil
+                self?.engine.voice(id: id, text: text)
+            }
+        } else if let (url, s) = rec {
+            files[id] = url
+            engine.voice(id: id, path: url.path, seconds: s)
+        } else {
+            phase = .idle
+        }
+    }
+
+    // MARK: what the engine heard
+
+    private func heard(_ ev: [String: Any]) {
+        let id = ev["id"] as? String ?? ""
+        if let u = files.removeValue(forKey: id) { try? FileManager.default.removeItem(at: u) }
+        phase = .idle
+        let action = ev["action"] as? String ?? ""
+        let text = ev["text"] as? String ?? ""
+        let detail = ev["detail"] as? String ?? ""
+        if action == "task" {
+            draft = text
+            heardDraft = text
+            startCountdown()
+            return
+        }
+        show(text.isEmpty ? detail : "“\(text)”: \(detail)")
+        let spoken = ev["spoken"] as? String ?? ""
+        speak(spoken.isEmpty ? detail : spoken)
+    }
+
+    /// The engine never answered (it restarted): don't stay in "Transcribing…" for ever.
+    func engineRestarted() {
+        if phase == .transcribing { phase = .idle }
+        for (_, u) in files { try? FileManager.default.removeItem(at: u) }
+        files.removeAll()
+    }
+
+    // MARK: the countdown before a heard task runs
+
+    private func startCountdown() {
+        cancelCountdown()
+        let delay = max(1, settings.voiceRunDelay)
+        countdownEnds = Date().addingTimeInterval(delay)
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in self?.runNow() }
+    }
+
+    func cancelCountdown() {
+        countdownTimer?.invalidate()
+        countdownTimer = nil
+        countdownEnds = nil
+    }
+
+    /// The person typed in the field: it's their task now, don't run it on a timer.
+    func draftEdited() {
+        if countdownEnds != nil && draft != heardDraft { cancelCountdown() }
+    }
+
+    func runNow() {
+        let byVoice = countdownEnds != nil
+        cancelCountdown()
+        submit(byVoice: byVoice)
+    }
+
+    /// The Run button, Return, and the end of a countdown all come here.
+    func submit(byVoice: Bool = false) {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !engine.running else { return }
+        cancelCountdown()
+        draft = ""
+        heardDraft = nil
+        runTask?(t, dryRun, byVoice)
+    }
+
+    // MARK: speaking
+
+    private func speakEvent(_ text: String, byVoice: Bool) {
+        if byVoice || settings.speakMode == "always" { speak(text) }
+    }
+
+    func speak(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !settings.voiceMuted, !t.isEmpty, phase != .listening else { return }
+        let u = AVSpeechUtterance(string: t)
+        u.voice = Self.voice(for: t)
+        synth.speak(u)
+    }
+
+    func stopSpeaking() { synth.stopSpeaking(at: .immediate) }
+
+    /// An Indian English voice (Hindi for Devanagari text) when this Mac has one, the best quality first.
+    static func voice(for text: String) -> AVSpeechSynthesisVoice? {
+        let hindi = text.unicodeScalars.contains { (0x0900...0x097F).contains($0.value) }
+        let lang = hindi ? "hi-IN" : "en-IN"
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == lang }
+        return all.max(by: { $0.quality.rawValue < $1.quality.rawValue })
+            ?? AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "en-GB")
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart u: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.speaking = true }
+    }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.speaking = s.isSpeaking }
+    }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.speaking = false }
+    }
+
+    private func show(_ text: String) {
+        feedback = text
+        feedbackClear?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.feedback = nil }
+        feedbackClear = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
+    }
+}

@@ -7,13 +7,21 @@ Commands (app -> stdin):
   {"cmd": "answer", "pending": "confirm-3", "approved": bool, "reason": "..."}   approval card
   {"cmd": "answer", "pending": "verdict-4", "verdict": "y" | "n" | "partial"}    "did it work?"
   {"cmd": "stop"}                                     stop the running task before its next step
+  {"cmd": "voice", "id": "v1", "path": "/tmp/x.wav", "seconds": 2.4}   transcribe a recording (OpenAI)
+  {"cmd": "voice", "id": "v1", "text": "..."}         already transcribed (Apple's on-device recognizer)
+        Either way the engine decides what was meant (saarthi/voice.py handle_utterance) and
+        answers with a "heard" event: {"id", "action", "text", "detail", "spoken", ...}.
+        action "task" only reports the text: the app shows it, then sends "run" unless cancelled.
+        "answer" with "via": "voice" is refused for risky approvals: those need a click.
   {"cmd": "remote", "on": bool, "mode": "tailscale" | "lan" | "local", "allow_users": [...]}
   {"cmd": "pair"}                                     a new one-time pairing link for the phone
   {"cmd": "status"}                                   permissions, key, running task, remote
   {"cmd": "quit"}
 
 Events (stdout -> app): every EventBus event (log, confirm, verdict, answered, task_start,
-task_end), plus the bridge's own: ready, status, error, remote, pong. Each has a "type".
+task_end), plus the bridge's own: ready, status, error, remote, pong, heard. Each has a "type".
+A confirm carries "intent" (one plain question, e.g. "Send the email to Rahul?") and "spoken";
+task_end carries "spoken" (the result in one sentence). Those are the only texts to read aloud.
 
 Only protocol lines go to stdout: anything else the engine or a library prints goes to stderr,
 which the app keeps for its "engine crashed" report. When stdin closes (the app quit or
@@ -83,7 +91,7 @@ def restart_overlay() -> None:
 
 class Bridge:
     def __init__(self, out, run_task=None, make_args=make_bridge_args, runs_dir: Path | None = None,
-                 permissions_fn=permissions):
+                 permissions_fn=permissions, transcribe=None):
         if run_task is None:
             from saarthi.pipeline import run_task
         self._out, self._out_lock = out, threading.Lock()
@@ -95,6 +103,8 @@ class Bridge:
         self._notify = None
         self._closed = threading.Event()
         self._pump = threading.Thread(target=self._pump_events, daemon=True)
+        self.transcribe = transcribe  # (bytes, filename, seconds) -> voice.Transcript; None = OpenAI
+        self._voice_lock = threading.Lock()
 
     # ---- output ----------------------------------------------------------- #
 
@@ -140,8 +150,12 @@ class Bridge:
                 self.emit("error", where="run", text=err)
         elif cmd == "answer":
             payload = {k: v for k, v in msg.items() if k not in ("cmd", "pending")}
-            if not self.runner.answer(str(msg.get("pending") or ""), payload):
-                self.emit("error", where="answer", text="That question was already answered or has expired.")
+            err = self.runner.try_answer(str(msg.get("pending") or ""), payload)
+            if err:
+                self.emit("error", where="answer", text=err)
+        elif cmd == "voice":
+            # A transcription takes a second or two: never block Stop behind it.
+            threading.Thread(target=self.voice, args=(msg,), daemon=True).start()
         elif cmd == "stop":
             if not self.runner.stop():
                 self.emit("error", where="stop", text="No task is running.")
@@ -161,6 +175,32 @@ class Bridge:
         else:
             self.emit("error", where="command", text=f"unknown command {cmd!r}")
         return True
+
+    def voice(self, msg: dict) -> None:
+        from saarthi import voice
+        vid = str(msg.get("id") or "")
+        path = msg.get("path")
+        try:
+            with self._voice_lock:  # one at a time, in the order spoken
+                extra: dict = {}
+                if path:
+                    p = Path(str(path))
+                    data = p.read_bytes()
+                    seconds = float(msg["seconds"]) if msg.get("seconds") is not None else None
+                    t = (self.transcribe or voice.transcribe)(data, p.name, seconds)
+                    voice.record_usage(self.runs_dir, t, "mac")
+                    text = t.text
+                    extra = dict(seconds=t.seconds, cost_usd=t.cost_usd, languages=t.languages, model=t.model)
+                else:
+                    text = str(msg.get("text") or "")
+                    extra = dict(model="apple-on-device")
+                result = voice.handle_utterance(self.runner, text)
+        except Exception as e:
+            from saarthi.errors import friendly
+            why = friendly(e)
+            self.emit("heard", id=vid, action="error", text="", detail=why, spoken="Sorry, I couldn't hear that.")
+            return
+        self.emit("heard", id=vid, **result, **extra)
 
     def set_remote(self, on: bool, mode: str, allow_users) -> None:
         from saarthi.remote import server, system

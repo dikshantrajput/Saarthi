@@ -8,6 +8,7 @@ import time
 
 from saarthi import overlay_client as fx
 from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.intents import describe_screen
 from saarthi.keyboard import Modifiers, parse_combo, press_combo, type_text
 from saarthi.runlog import describe
 from saarthi.safety import RISKY_KEYS
@@ -206,7 +207,7 @@ def run_screen_claude(task: str, args, log, io) -> tuple[str, str, dict]:
                     approved, reason = True, ""
                 else:
                     risk = "delete key combo" if call.name == "key" and RISKY_KEYS.search(inp.get("text", "")) else ""
-                    approved, reason = io.confirm(label, risk)
+                    approved, reason = io.confirm(label, risk, describe_screen(call.name, inp))
                     if approved and io.auto and not risk:
                         io.say(f"    {label}")
                 if not approved:
