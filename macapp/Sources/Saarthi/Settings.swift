@@ -46,7 +46,7 @@ final class AppSettings: ObservableObject {
 
 /// The OpenAI API key, kept in the login Keychain and handed to the engine as OPENAI_API_KEY.
 enum Keychain {
-    static let service = "dev.macpilot.app"
+    static let service = "dev.saarthi.app"
     static let account = "OPENAI_API_KEY"
 
     private static var query: [String: Any] {
@@ -71,7 +71,7 @@ enum Keychain {
         if status == errSecItemNotFound {
             var q = query
             q[kSecValueData as String] = data
-            q[kSecAttrLabel as String] = "Macpilot OpenAI API key"
+            q[kSecAttrLabel as String] = "Saarthi OpenAI API key"
             status = SecItemAdd(q as CFDictionary, nil)
         }
         if status == errSecSuccess { return nil }

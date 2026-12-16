@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = statusItem.button {
             b.image = icon("cursorarrow.rays")
@@ -68,10 +69,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         engine.shutdown()
     }
 
+    /// A menu-bar app shows no menu bar of its own, but text fields still need one: ⌘V, ⌘C, ⌘A
+    /// and ⌘Z are menu shortcuts, and without an Edit menu they do nothing (no pasting the API key).
+    private func installMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Saarthi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
+        NSApp.mainMenu = main
+    }
+
     // MARK: status item and popover
 
     private func icon(_ name: String) -> NSImage? {
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Macpilot")
+        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Saarthi")
         img?.isTemplate = true
         return img
     }
@@ -79,12 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
-            menu.addItem(withTitle: "Open Macpilot  (\(settings.hotKeyLabel))", action: #selector(openFromMenu), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Open Saarthi  (\(settings.hotKeyLabel))", action: #selector(openFromMenu), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Settings…", action: #selector(settingsFromMenu), keyEquivalent: ",").target = self
             menu.addItem(withTitle: "Setup & permissions…", action: #selector(setupFromMenu), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Restart engine", action: #selector(restartFromMenu), keyEquivalent: "").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Quit Macpilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            menu.addItem(withTitle: "Quit Saarthi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             statusItem.menu = menu
             sender.performClick(nil)
             statusItem.menu = nil
@@ -112,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     /// Close the popover and give focus back to the app that was in front, so the agent's
-    /// clicks, keys and accessibility snapshot go to that app and not to Macpilot.
+    /// clicks, keys and accessibility snapshot go to that app and not to Saarthi.
     private func handBackFocus() {
         popover.performClose(nil)
         let ownWindowsOpen = [settingsWindow, setupWindow].contains { $0?.isVisible == true }
@@ -165,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func showSettings() {
         popover.performClose(nil)
         if settingsWindow == nil {
-            settingsWindow = makeWindow("Macpilot Settings", SettingsView(
+            settingsWindow = makeWindow("Saarthi Settings", SettingsView(
                 settings: settings, engine: engine, reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false }))
         }
         bringForward(settingsWindow)
@@ -174,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func showSetup() {
         popover.performClose(nil)
         if setupWindow == nil {
-            setupWindow = makeWindow("Set up Macpilot", OnboardingView(
+            setupWindow = makeWindow("Set up Saarthi", OnboardingView(
                 perms: perms, engine: engine,
                 openSettings: { [weak self] in self?.showSettings() },
                 done: { [weak self] in

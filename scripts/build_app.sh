@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build dist/Macpilot.app and dist/Macpilot.dmg from a clean checkout.
+# Build dist/Saarthi.app and dist/Saarthi.dmg from a clean checkout.
 #
-#   scripts/build_app.sh                      sign with "macpilot-dev" if it exists, else ad hoc
+#   scripts/build_app.sh                      sign with "saarthi-dev" if it exists, else ad hoc
 #   scripts/build_app.sh --identity NAME      sign with another keychain identity
 #   scripts/build_app.sh --adhoc              force ad-hoc signing
 #   scripts/build_app.sh --skip-dmg           only the .app
@@ -19,9 +19,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/build/app"
 DIST="$ROOT/dist"
-APP="$DIST/Macpilot.app"
-BUNDLE_ID="dev.macpilot.app"
-DEV_IDENTITY_NAME="macpilot-dev"
+APP="$DIST/Saarthi.app"
+BUNDLE_ID="dev.saarthi.app"
+DEV_IDENTITY_NAME="saarthi-dev"
 
 # Pinned relocatable CPython (https://github.com/astral-sh/python-build-standalone).
 PY_RELEASE="20261215"
@@ -90,7 +90,7 @@ BIN_DIR="$(swift build -c release --arch arm64 --package-path "$ROOT/macapp" --s
 step "Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/Macpilot" "$APP/Contents/MacOS/Macpilot"
+cp "$BIN_DIR/Saarthi" "$APP/Contents/MacOS/Saarthi"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -98,11 +98,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleExecutable</key><string>Macpilot</string>
+	<key>CFBundleExecutable</key><string>Saarthi</string>
 	<key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>Macpilot</string>
-	<key>CFBundleDisplayName</key><string>Macpilot</string>
+	<key>CFBundleName</key><string>Saarthi</string>
+	<key>CFBundleDisplayName</key><string>Saarthi</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>${VERSION}</string>
 	<key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
@@ -111,8 +111,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Macpilot controls apps like Notes, Mail and System Settings with AppleScript to do the tasks you type.</string>
-	<key>NSHumanReadableCopyright</key><string>macpilot ${VERSION}</string>
+	<string>Saarthi controls apps like Notes, Mail and System Settings with AppleScript to do the tasks you type.</string>
+	<key>NSHumanReadableCopyright</key><string>Saarthi ${VERSION} (macpilot engine)</string>
 </dict>
 </plist>
 PLIST
@@ -187,16 +187,16 @@ echo "engine ok"
 
 # ---------------------------------------------------------------------------- 4. dmg
 if [[ $SKIP_DMG -eq 0 ]]; then
-  step "Making dist/Macpilot.dmg"
+  step "Making dist/Saarthi.dmg"
   # Staged under the temp folder: macOS 15 blocks apps without "App Management" permission (your
   # terminal, VS Code) from writing into a signed .app bundle elsewhere in your home folder.
-  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/macpilot-dmg.XXXXXX")"
+  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/saarthi-dmg.XXXXXX")"
   trap 'rm -rf "$STAGE"' EXIT
-  rm -f "$DIST/Macpilot.dmg"
-  ditto "$APP" "$STAGE/Macpilot.app"
+  rm -f "$DIST/Saarthi.dmg"
+  ditto "$APP" "$STAGE/Saarthi.app"
   ln -s /Applications "$STAGE/Applications"
-  hdiutil create -quiet -volname "Macpilot" -srcfolder "$STAGE" -ov -format UDZO "$DIST/Macpilot.dmg"
-  [[ "$IDENTITY" == "-" ]] || codesign --force $TIMESTAMP -s "$IDENTITY" "$DIST/Macpilot.dmg"
+  hdiutil create -quiet -volname "Saarthi" -srcfolder "$STAGE" -ov -format UDZO "$DIST/Saarthi.dmg"
+  [[ "$IDENTITY" == "-" ]] || codesign --force $TIMESTAMP -s "$IDENTITY" "$DIST/Saarthi.dmg"
 fi
 
 # ---------------------------------------------------------------------------- 5. notarize (later)
@@ -204,20 +204,20 @@ if [[ -n "$NOTARY_PROFILE" ]]; then
   # TODO(developer-id): untested until there is an Apple Developer account. Notarization needs
   # Developer ID signing with a secure timestamp (done above) and the hardened runtime (on).
   step "Notarizing with notarytool (profile $NOTARY_PROFILE)"
-  xcrun notarytool submit "$DIST/Macpilot.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
-  xcrun stapler staple "$DIST/Macpilot.dmg"
+  xcrun notarytool submit "$DIST/Saarthi.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DIST/Saarthi.dmg"
   xcrun stapler staple "$APP"
 fi
 
 step "Done"
 du -sh "$APP" | awk '{print "  " $2 "  (" $1 ")"}'
-[[ $SKIP_DMG -eq 1 ]] || du -sh "$DIST/Macpilot.dmg" | awk '{print "  " $2 "  (" $1 ")"}'
+[[ $SKIP_DMG -eq 1 ]] || du -sh "$DIST/Saarthi.dmg" | awk '{print "  " $2 "  (" $1 ")"}'
 if [[ "$IDENTITY" == "-" ]]; then
   cat <<'WARN'
 
 WARNING: signed ad hoc. macOS ties Accessibility and Screen Recording permission to this exact
 build, so you'll have to grant them again after every rebuild (System Settings > Privacy &
-Security: remove the old Macpilot entry with "-", then add the new one). To keep them across
-rebuilds, create the "macpilot-dev" signing certificate once: see docs/mac-app.md.
+Security: remove the old Saarthi entry with "-", then add the new one). To keep them across
+rebuilds, create the "saarthi-dev" signing certificate once: see docs/mac-app.md.
 WARN
 fi

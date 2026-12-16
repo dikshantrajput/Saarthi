@@ -31,18 +31,18 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up Macpilot").font(.title2.bold())
-            Text("Macpilot does what you type by clicking, typing and running commands on this Mac. "
+            Text("Set up Saarthi").font(.title2.bold())
+            Text("Saarthi does what you type by clicking, typing and running commands on this Mac. "
                  + "macOS asks you to allow that once.")
                 .fixedSize(horizontal: false, vertical: true)
 
             PermissionRow(ok: perms.accessibility, title: "Accessibility",
                           detail: "Needed for every task: reading buttons, clicking and typing. "
-                                + "Turn on Macpilot in the list that opens.",
+                                + "Turn on Saarthi in the list that opens.",
                           button: "Open Accessibility settings", action: Permissions.requestAccessibility)
             PermissionRow(ok: perms.screenRecording, title: "Screen Recording",
                           detail: "Needed only when a task falls back to screenshots. After you turn it on, "
-                                + "macOS may offer to Quit & Reopen Macpilot: click it.",
+                                + "macOS may offer to Quit & Reopen Saarthi: click it.",
                           button: "Open Screen Recording settings", action: Permissions.requestScreenRecording)
             PermissionRow(ok: engine.hasKey, title: "OpenAI API key",
                           detail: "Needed for anything beyond fixed phrases like \"volume 30\". Stored in your Keychain.",
@@ -162,7 +162,7 @@ struct GeneralTab: View {
                     .onChange(of: settings.recordingMode) { _ in engine.restartSoon() }
                 Text("Off by default. When on, the overlay can also appear in the screenshots sent to the model.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("Open Macpilot when I log in", isOn: $loginOn)
+                Toggle("Open Saarthi when I log in", isOn: $loginOn)
                     .onChange(of: loginOn) { on in
                         if let err = LoginItem.set(on) { loginMessage = err } else { loginMessage = LoginItem.statusText }
                         loginOn = LoginItem.enabled
@@ -184,7 +184,7 @@ struct ShortcutTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Open Macpilot from anywhere with:").font(.headline)
+            Text("Open Saarthi from anywhere with:").font(.headline)
             HStack {
                 Text(recording ? "Press the new shortcut…" : settings.hotKeyLabel)
                     .font(.system(size: 20, weight: .medium, design: .rounded))

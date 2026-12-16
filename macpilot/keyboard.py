@@ -90,8 +90,8 @@ def require_accessibility() -> None:
     if not accessibility_trusted():
         from macpilot.errors import in_app
         if in_app():
-            sys.exit("Accessibility permission is missing for Macpilot, so clicks and keys would be ignored. "
-                     "Open Macpilot's setup screen (menu-bar icon) and turn it on.")
+            sys.exit("Accessibility permission is missing for Saarthi, so clicks and keys would be ignored. "
+                     "Open Saarthi's setup screen (menu-bar icon) and turn it on.")
         sys.exit(
             "Accessibility permission is missing, so mouse/keyboard input would be ignored.\n"
             "System Settings -> Privacy & Security -> Accessibility: turn on the app you run this from\n"

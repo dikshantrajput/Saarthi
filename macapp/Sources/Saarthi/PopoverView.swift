@@ -38,7 +38,7 @@ struct PopoverView: View {
     private var header: some View {
         HStack {
             Image(systemName: "cursorarrow.rays").font(.title3)
-            Text("Macpilot").font(.headline)
+            Text("Saarthi").font(.headline)
             Circle().fill(dotColor).frame(width: 8, height: 8).help(stateText)
             Text(stateText).font(.caption).foregroundStyle(.secondary)
             Spacer()
@@ -48,7 +48,7 @@ struct PopoverView: View {
                 Button("Restart engine") { engine.restart() }
                 Button("Clear log") { engine.clearLog() }
                 Divider()
-                Button("Quit Macpilot", action: actions.quit)
+                Button("Quit Saarthi", action: actions.quit)
             } label: { Image(systemName: "gearshape") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28)
         }
@@ -79,7 +79,7 @@ struct PopoverView: View {
         }
         if !perms.accessibility {
             Banner(color: .orange, icon: "hand.raised",
-                   text: "Macpilot needs Accessibility permission to click and type for you.",
+                   text: "Saarthi needs Accessibility permission to click and type for you.",
                    button: "Set up", action: actions.openSetup)
         }
         if engine.state == .ready && !engine.hasKey {

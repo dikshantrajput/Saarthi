@@ -287,8 +287,8 @@ class InAppMessagesTests(unittest.TestCase):
         import openai
         e = openai.OpenAIError("The api_key client option must be set")
         with mock.patch.dict(os.environ, {"MACPILOT_APP": "1"}):
-            self.assertIn("Macpilot Settings", errors.friendly(e))
-            self.assertIn("turn on Macpilot", errors.screen_permission_help())
+            self.assertIn("Saarthi Settings", errors.friendly(e))
+            self.assertIn("turn on Saarthi", errors.screen_permission_help())
         with mock.patch.dict(os.environ, {"MACPILOT_APP": ""}):
             self.assertIn(".env", errors.friendly(e))
 

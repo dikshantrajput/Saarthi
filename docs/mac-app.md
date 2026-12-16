@@ -1,6 +1,6 @@
-# The Macpilot menu-bar app
+# Saarthi: the menu-bar app
 
-A menu-bar app around the same engine as `macpilot "task"`. It has:
+Saarthi is a menu-bar app around the macpilot engine, the same one `macpilot "task"` uses. It has:
 - a task box with a shortcut (default **⌥Space**)
 - a live log
 - approval cards
@@ -10,7 +10,7 @@ It bundles its own Python, so the Mac it runs on needs no Python, Homebrew or ve
 Apple Silicon and macOS 13 or later.
 
 - [Build it](#build-it)
-- [Keep permissions across rebuilds: the macpilot-dev certificate](#keep-permissions-across-rebuilds-the-macpilot-dev-certificate)
+- [Keep permissions across rebuilds: the saarthi-dev certificate](#keep-permissions-across-rebuilds-the-saarthi-dev-certificate)
 - [For testers: opening an unsigned download](#for-testers-opening-an-unsigned-download)
 - [First run](#first-run)
 - [Using it](#using-it)
@@ -24,8 +24,8 @@ You need Xcode or the Command Line Tools (`xcode-select --install`), plus intern
 time, for the CPython download and PyPI.
 
 ```bash
-scripts/build_app.sh            # makes dist/Macpilot.app and dist/Macpilot.dmg
-open dist/Macpilot.app
+scripts/build_app.sh            # makes dist/Saarthi.app and dist/Saarthi.dmg
+open dist/Saarthi.app
 ```
 
 The script:
@@ -38,13 +38,13 @@ The script:
 
 | Option | What it does |
 |---|---|
-| *(none)* | Signs with the `macpilot-dev` certificate if you have one, otherwise ad hoc |
-| `--adhoc` | Ad-hoc signing even if `macpilot-dev` exists |
+| *(none)* | Signs with the `saarthi-dev` certificate if you have one, otherwise ad hoc |
+| `--adhoc` | Ad-hoc signing even if `saarthi-dev` exists |
 | `--identity NAME` | Signs with another keychain identity |
 | `--skip-dmg` | Builds only the .app |
 | `--developer-id ID --notarize PROFILE` | For later: see [below](#later-developer-id-and-notarization) |
 
-**Ad hoc vs `macpilot-dev`:** macOS remembers Accessibility and Screen Recording per code signature.
+**Ad hoc vs `saarthi-dev`:** macOS remembers Accessibility and Screen Recording per code signature.
 An ad-hoc signature changes with every build, so every rebuild means granting both again. A
 self-signed certificate keeps the signature's identity the same, so permissions survive rebuilds.
 
@@ -52,35 +52,35 @@ To run the app from source while you work on the Swift side, skip the bundled Py
 
 ```bash
 swift build --package-path macapp
-MACPILOT_DEV_PYTHON=$PWD/.venv/bin/python macapp/.build/debug/Macpilot
+MACPILOT_DEV_PYTHON=$PWD/.venv/bin/python macapp/.build/debug/Saarthi
 ```
 
 When started this way from a terminal, macOS credits the terminal's permissions, not the app's.
 
-## Keep permissions across rebuilds: the macpilot-dev certificate
+## Keep permissions across rebuilds: the saarthi-dev certificate
 
 Do this once on the Mac where you build.
 
 1. Open **Keychain Access**. From the menu, choose **Keychain Access → Certificate Assistant → Create a Certificate…**
 2. Fill in:
-   - **Name:** `macpilot-dev` (exactly this)
+   - **Name:** `saarthi-dev` (exactly this)
    - **Identity Type:** Self Signed Root
    - **Certificate Type:** Code Signing
 3. Click **Create**, then **Done**. It's saved in your **login** keychain.
 4. **Trust it for code signing.** Without this step, `codesign` says "no identity found":
-   - Find `macpilot-dev` under login → My Certificates and double-click it.
+   - Find `saarthi-dev` under login → My Certificates and double-click it.
    - Open **Trust**.
    - Set **Code Signing** to **Always Trust**.
    - Close the window and enter your password.
 5. Check:
    ```bash
-   security find-identity -v -p codesigning | grep macpilot-dev    # should print one line
+   security find-identity -v -p codesigning | grep saarthi-dev    # should print one line
    ```
-6. Run `scripts/build_app.sh`. It now prints `Signing (self-signed "macpilot-dev")`.
+6. Run `scripts/build_app.sh`. It now prints `Signing (self-signed "saarthi-dev")`.
 
 The first time `codesign` uses the key, macOS asks for your login password. Click **Always Allow**.
 
-If you previously granted permissions to an ad-hoc build, remove that Macpilot entry (select it,
+If you previously granted permissions to an ad-hoc build, remove that Saarthi entry (select it,
 click **−**) in both Accessibility and Screen Recording, then grant them again once.
 
 This certificate only helps on your Mac. On other Macs the app still counts as unsigned (next section).
@@ -89,29 +89,29 @@ This certificate only helps on your Mac. On other Macs the app still counts as u
 
 The app isn't signed by an Apple Developer ID yet, so macOS blocks it the first time.
 
-1. Open `Macpilot.dmg` and drag **Macpilot** to **Applications**.
-2. Open Macpilot from Applications. macOS says it "cannot be opened" or "can't be checked for
+1. Open `Saarthi.dmg` and drag **Saarthi** to **Applications**.
+2. Open Saarthi from Applications. macOS says it "cannot be opened" or "can't be checked for
    malicious software". Click **Done** (or **OK**), not Move to Trash.
 3. Open **System Settings → Privacy & Security**. Scroll to the Security section and click **Open Anyway**
-   next to the Macpilot message. Enter your password, then click **Open Anyway** again.
+   next to the Saarthi message. Enter your password, then click **Open Anyway** again.
 
 Or do it in Terminal instead of steps 2–3:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Macpilot.app
+xattr -dr com.apple.quarantine /Applications/Saarthi.app
 ```
 
 Only do this for a build you got directly from the person who made it.
 
 ## First run
 
-A **Set up Macpilot** window opens. Each line turns green as soon as the permission is on, with
+A **Set up Saarthi** window opens. Each line turns green as soon as the permission is on, with
 no restart:
 
 | Permission | Needed for | Button |
 |---|---|---|
-| Accessibility | every task: reading buttons, clicks, typing | opens Privacy & Security → Accessibility. Turn on **Macpilot**. |
-| Screen Recording | only the screenshot route | opens Privacy & Security → Screen & System Audio Recording. Turn on **Macpilot**. If macOS offers **Quit & Reopen**, click it. |
+| Accessibility | every task: reading buttons, clicks, typing | opens Privacy & Security → Accessibility. Turn on **Saarthi**. |
+| Screen Recording | only the screenshot route | opens Privacy & Security → Screen & System Audio Recording. Turn on **Saarthi**. If macOS offers **Quit & Reopen**, click it. |
 | OpenAI API key | anything beyond fixed phrases like "volume 30" | opens Settings. The key is stored in your Keychain. |
 
 **What the engine sees** shows the same two checks made from inside the engine process. They should
@@ -157,10 +157,10 @@ Files:
 
 | What | Where |
 |---|---|
-| Runs, recipes, results.jsonl, remote audit | `~/Library/Application Support/Macpilot/runs/` |
-| Engine log (stderr) | `~/Library/Logs/Macpilot/engine.log` |
-| Settings | `defaults read dev.macpilot.app` |
-| API key | Keychain item "Macpilot OpenAI API key" (service `dev.macpilot.app`) |
+| Runs, recipes, results.jsonl, remote audit | `~/Library/Application Support/Saarthi/runs/` |
+| Engine log (stderr) | `~/Library/Logs/Saarthi/engine.log` |
+| Settings | `defaults read dev.saarthi.app` |
+| API key | Keychain item "Saarthi OpenAI API key" (service `dev.saarthi.app`) |
 
 The app doesn't read `.env` files. Recipes saved by the terminal version (`runs/recipes.json` in the
 project) aren't shared with the app.
@@ -168,7 +168,7 @@ project) aren't shared with the app.
 ## How it works
 
 ```
-Macpilot.app (Swift, menu bar)
+Saarthi.app (Swift, menu bar)
   └─ Contents/Resources/python/bin/python3 -I -B -m macpilot bridge     (child process)
         JSON lines: commands on stdin, events on stdout; stderr → engine.log
         └─ macpilot/overlay.py                                         (grandchild, on-screen trail)
@@ -177,9 +177,9 @@ Macpilot.app (Swift, menu bar)
 - `macpilot bridge` (`macpilot/bridge.py`) reuses the remote server's `EventBus` and `Runner`.
   `BridgeIO` is `RemoteIO` answered from the app instead of the phone, so the pipeline isn't forked.
   The protocol is documented at the top of `bridge.py`.
-- **Permissions:** the engine is a child of the app, so macOS treats Macpilot.app as the
+- **Permissions:** the engine is a child of the app, so macOS treats Saarthi.app as the
   "responsible" process for its clicks, keystrokes, screenshots and Apple Events. The grants go to
-  Macpilot, not to Python or a terminal.
+  Saarthi, not to Python or a terminal.
 - **stdout carries only protocol lines.** Anything the engine or a library prints goes to stderr.
   If the app quits or crashes, stdin closes, and the engine stops its task and exits.
 - **Signing:** the script signs every Mach-O file inside out, then the app. Hardened runtime is on.
@@ -197,11 +197,11 @@ TODO, once there's a paid Apple Developer account:
 
 1. In Xcode, go to Settings → Accounts → Manage Certificates and create a **Developer ID Application** certificate.
 2. Save notary credentials once:
-   `xcrun notarytool store-credentials macpilot-notary --apple-id you@example.com --team-id TEAMID`
+   `xcrun notarytool store-credentials saarthi-notary --apple-id you@example.com --team-id TEAMID`
    It asks for an app-specific password from appleid.apple.com.
 3. Build:
    ```bash
-   scripts/build_app.sh --developer-id "Developer ID Application: Your Name (TEAMID)" --notarize macpilot-notary
+   scripts/build_app.sh --developer-id "Developer ID Application: Your Name (TEAMID)" --notarize saarthi-notary
    ```
    This signs with a secure timestamp, submits the DMG to Apple, waits, and staples the ticket.
 
@@ -213,11 +213,11 @@ entitlements if notarization rejects something. `xcrun notarytool log <id>` says
 | Problem | Fix |
 |---|---|
 | Hotkey does nothing | Another app has ⌥Space (Spotlight alternatives, Raycast, Alfred). Choose another in Settings → Shortcut. |
-| Permission toggles on but setup stays red | Rebuilt with ad hoc signing: remove the old Macpilot entry (**−**) and add it again. Or use the macpilot-dev certificate. |
+| Permission toggles on but setup stays red | Rebuilt with ad hoc signing: remove the old Saarthi entry (**−**) and add it again. Or use the saarthi-dev certificate. |
 | "What the engine sees" red, app green | Click **Check again**. The engine restarts by itself when a permission changes, but only between tasks. |
-| Screen Recording still off after enabling | Quit Macpilot (right-click icon → Quit) and open it again. |
+| Screen Recording still off after enabling | Quit Saarthi (right-click icon → Quit) and open it again. |
 | Banner "The engine stopped unexpectedly" | Click **Restart engine**. The last error line is in the banner. The full log is Settings → Engine → Show engine log. |
 | "No OpenAI API key" | Settings → General → paste the key → Save. Fixed phrases work without one. |
-| macOS asks for your password for "dev.macpilot.app" Keychain item | The signature changed (ad hoc rebuild). Click **Always Allow**. |
-| Build: "isn't trusted for code signing" | Step 4 of the [certificate section](#keep-permissions-across-rebuilds-the-macpilot-dev-certificate). |
+| macOS asks for your password for "dev.saarthi.app" Keychain item | The signature changed (ad hoc rebuild). Click **Always Allow**. |
+| Build: "isn't trusted for code signing" | Step 4 of the [certificate section](#keep-permissions-across-rebuilds-the-saarthi-dev-certificate). |
 | Build: "Operation not permitted" copying the app | The script stages the DMG under `$TMPDIR` for this reason. If you changed that, macOS 15's App Management protection blocks writing into a signed .app in your home folder. |

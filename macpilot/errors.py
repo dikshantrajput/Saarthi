@@ -13,7 +13,7 @@ API_RETRIES = 3  # the SDK retries connection errors, 408/409/429 and 5xx with b
 
 
 def in_app() -> bool:
-    """True when the engine runs inside the menu-bar app (set by the app for its child process)."""
+    """True when the engine runs inside the Saarthi menu-bar app (set by the app for its child process)."""
     return os.environ.get("MACPILOT_APP") == "1"
 
 
@@ -43,15 +43,15 @@ def friendly(e: BaseException, model: str | None = None) -> str:
         return str(e)
     if name in ("OpenAIError", "AnthropicError") and ("api_key" in low or "api key" in low or "auth" in low):
         if in_app() and who == "OpenAI":
-            return "No OpenAI API key found. Add it in Macpilot Settings (menu-bar icon > Settings)."
+            return "No OpenAI API key found. Add it in Saarthi Settings (menu-bar icon > Settings)."
         return f"No {who} API key found. Put {key} in the .env file in the project folder."
     if name == "AuthenticationError":
-        where = "the key in Macpilot Settings" if in_app() and who == "OpenAI" else f"{key} in .env"
+        where = "the key in Saarthi Settings" if in_app() and who == "OpenAI" else f"{key} in .env"
         return f"{who} rejected the API key (401). Check {where}; it may be revoked or mistyped."
     if name == "PermissionDeniedError":
         return f"{who} says this key can't use that (403). The project may lack access to the model{m}."
     if name == "NotFoundError":
-        fix = "Pick another model in Macpilot Settings." if in_app() else \
+        fix = "Pick another model in Saarthi Settings." if in_app() else \
             "Set another model with OPENAI_MODEL in .env or --model."
         return f"{who} doesn't know the model{m}, or this key can't use it (404). {fix}"
     if name == "RateLimitError":
@@ -83,9 +83,9 @@ def screen_recording_allowed() -> bool:
         return True  # can't tell (older macOS): don't block
 
 
-APP_SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for Macpilot, so screenshots would show only "
+APP_SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for Saarthi, so screenshots would show only "
                               "the wallpaper. System Settings > Privacy & Security > Screen & System Audio Recording: "
-                              "turn on Macpilot, then quit and reopen Macpilot.")
+                              "turn on Saarthi, then quit and reopen Saarthi.")
 
 
 def screen_permission_help() -> str:

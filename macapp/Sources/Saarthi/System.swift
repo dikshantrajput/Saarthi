@@ -14,14 +14,14 @@ enum Permissions {
     static let accessibilityPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
     static let screenPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
 
-    /// Adds Macpilot to the Accessibility list (and shows macOS's prompt), then opens the pane.
+    /// Adds Saarthi to the Accessibility list (and shows macOS's prompt), then opens the pane.
     static func requestAccessibility() {
         let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
         open(accessibilityPane)
     }
 
-    /// Adds Macpilot to the Screen Recording list (macOS asks once), then opens the pane.
+    /// Adds Saarthi to the Screen Recording list (macOS asks once), then opens the pane.
     static func requestScreenRecording() {
         _ = CGRequestScreenCaptureAccess()
         open(screenPane)
@@ -88,9 +88,9 @@ enum LoginItem {
 
     static var statusText: String {
         switch SMAppService.mainApp.status {
-        case .enabled: return "Macpilot opens when you log in."
+        case .enabled: return "Saarthi opens when you log in."
         case .requiresApproval: return "Waiting for approval in System Settings > General > Login Items."
-        case .notFound: return "macOS can't find this copy of Macpilot. Move it to Applications and try again."
+        case .notFound: return "macOS can't find this copy of Saarthi. Move it to Applications and try again."
         default: return "Off."
         }
     }

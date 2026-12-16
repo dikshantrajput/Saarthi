@@ -56,14 +56,14 @@ final class Engine: ObservableObject {
 
     static var supportDir: URL {
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Macpilot", isDirectory: true)
+            .appendingPathComponent("Saarthi", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
 
     static var logFile: URL {
         let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Logs/Macpilot", isDirectory: true)
+            .appendingPathComponent("Logs/Saarthi", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("engine.log")
     }
@@ -88,7 +88,7 @@ final class Engine: ObservableObject {
     func start() {
         guard proc == nil else { return }
         guard let python = Self.python else {
-            state = .crashed("The engine is missing from this copy of Macpilot (no bundled Python). Rebuild it with scripts/build_app.sh.")
+            state = .crashed("The engine is missing from this copy of Saarthi (no bundled Python). Rebuild it with scripts/build_app.sh.")
             return
         }
         let p = Process()

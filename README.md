@@ -55,7 +55,7 @@ Run `macpilot --help` for every option.
 
 ### Menu-bar app
 
-`scripts/build_app.sh` builds `dist/Macpilot.app` and `dist/Macpilot.dmg`: a menu-bar app with
+`scripts/build_app.sh` builds **Saarthi** (`dist/Saarthi.app` and `dist/Saarthi.dmg`), a menu-bar app on this engine with
 - a hotkey (⌥Space)
 - a live log
 - approval cards
