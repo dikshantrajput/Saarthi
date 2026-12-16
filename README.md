@@ -87,6 +87,28 @@ hour; a 3-second command costs $0.0002). The phone uploads its recording to the 
 never leaves it. The Mac app can use Apple's on-device recognizer instead: free and private, but one
 language at a time. Details: [docs/mac-app.md](docs/mac-app.md#voice), [docs/remote.md](docs/remote.md#voice).
 
+### Live voice
+
+A conversation with Saarthi, like a voice assistant: interrupt it, ask follow-ups ("read the second one
+again", "reply to that one saying I'll be there"), change your mind mid-task. Saarthi's own engine still
+does the work on the Mac; the voice model only talks and hands it complete tasks.
+- **Start it:** click **〰 Live** in the popover, or press **⌥⇧Space** (Settings → Live). On the phone,
+  tap **〰 Live**. Press again, or **Hang up**, to end it. It also hangs up after a minute of quiet.
+  Push to talk stays as it is: live is the opt-in, dearer mode.
+- **While live:** a floating pill shows *listening / thinking / working on the task / speaking / waiting
+  for your tap*, with mute and hang up. The popover shows what both of you said.
+- **Interrupting** ("wait", "ruko", "no no") only stops the voice. **"Stop"** or **"cancel"** stops the task.
+- **The tap rule:** risky steps (send, delete, …) are read out, but saying "yes" can't approve them:
+  "this one needs a tap; it's on your screen". The engine refuses a spoken answer itself.
+- **One call at a time:** starting live on the phone ends it on the Mac, and the other way round.
+- **Cost:** OpenAI Realtime, `gpt-realtime-2.1-mini` by default: about **2–4 cents a minute** of
+  conversation; `gpt-realtime-2.1` (Settings → Live) about 7–12 cents. The popover shows this call and
+  today. A daily cap (30 minutes by default) ends the call politely.
+- **Privacy:** the mic is open only during a call (the pill and macOS's mic indicator show it). Nothing
+  is recorded to disk; `runs/live_usage.jsonl` keeps minutes and cost only. Your speech goes to OpenAI.
+
+Details: [docs/mac-app.md](docs/mac-app.md#live-voice), [docs/remote.md](docs/remote.md#live-voice).
+
 ### Remote control from your phone
 
 `saarthi serve --tailscale` gives your phone a control page, from anywhere, over your private Tailscale network:
@@ -123,6 +145,9 @@ SAARTHI_API_TIMEOUT=90              # seconds per model call before retrying
 SAARTHI_REVIEW=0                    # 1 = ask "did it work?" after each task
 SAARTHI_STT_MODEL=gpt-transcribe     # speech to text for voice (phone and app)
 SAARTHI_VOICE_WORDS=                # names transcription must keep exact: "Rahul, report.pdf, Mummy"
+SAARTHI_LIVE_MODEL=gpt-realtime-2.1-mini   # saarthi serve: live voice model (the app has a setting)
+SAARTHI_LIVE_VOICE=marin             # saarthi serve: live voice
+SAARTHI_LIVE_CAP_MIN=30              # saarthi serve: live minutes per day, Mac and phone together
 ```
 
 Voice usage (seconds, model, estimated cost, never what was said) goes to `runs/voice_usage.jsonl`.
@@ -209,6 +234,7 @@ saarthi/
   safety.py         what always needs a human yes
   intents.py        approval questions in plain words ("Send the email to Rahul?")
   voice.py          speech to text, the yes/no/stop words, what gets spoken
+  live.py           live voice: the Realtime session, tool calls, engine notes, one call, cost and cap
   keyboard.py       key names, typing, Accessibility permission check
   screen.py         capture and coordinate mapping
   console.py        terminal I/O (swap it out for a remote front end)
@@ -223,7 +249,7 @@ saarthi/
     system.py       keep-awake, Tailscale, ntfy alerts, screenshots
     static/         the phone page (plain HTML/CSS/JS, no build step)
 macapp/             the menu-bar app (SwiftUI, Swift package; built by scripts/build_app.sh)
-scripts/            build_app.sh: .app + .dmg with bundled Python, signing; voice_check.py: real-audio transcription check
+scripts/            build_app.sh: .app + .dmg with bundled Python, signing; voice_check.py: real-audio transcription check; live_check.py: live-voice scenarios against the real Realtime API
 docs/               mac-app.md (menu-bar app), remote.md (phone control), troubleshooting.md (every error)
 tests/              unit tests; no API calls, nothing touches the Mac (remote tests use a local server)
 ```

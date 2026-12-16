@@ -156,6 +156,37 @@ themselves after 30 s.
 - Approval cards lead with a plain question ("Delete a.txt from the Desktop?"); the exact call is
   under **Exact step**.
 
+## Live voice
+
+The same conversation as the Mac app's live voice, on the phone: tap **〰 Live** (it needs a tap to start,
+on iPhone especially), talk, interrupt, ask follow-ups. **Hang up** ends it, and so does a minute of quiet.
+- **How it connects:** the page asks the Mac for a call (`POST /api/live/start`: same cookie, custom
+  header, origin check and rate limits as other POSTs, plus 20 calls an hour). The Mac mints a
+  **short-lived client key** (60 seconds, enough to open one call) with Saarthi's instructions and tools
+  inside it. The phone then talks to OpenAI directly over **WebRTC**. **Your real API key never leaves the Mac.**
+- **Tool calls** arrive on the WebRTC data channel and go to the usual endpoints: `/api/task` (`"via":
+  "live"`: the task must stand on its own), `/api/stop`, `/api/answer` (`"via": "voice"`) and
+  `/api/state`. Whatever the Mac answers is what the voice model hears.
+- **Approvals:** the question is read aloud. A safe step can be answered by voice; **a risky one needs a
+  tap**: Saarthi says "this one needs a tap; it's on your phone", plays three beeps, and the usual card
+  is on the page.
+- **Earbuds on a bus** work the same way. The phone's own echo cancellation keeps Saarthi from hearing itself.
+- **Keep the page open.** The page keeps the screen awake (Wake Lock API; on older browsers, a silent
+  video). **On an iPhone, locking the phone or switching apps ends the call**, because iOS stops the
+  microphone. The page says so under the call.
+- **One call at a time:** starting live here ends the Mac's call, and the other way round.
+- **Cost:** the same as on the Mac (about 2–4 cents a minute on the default model). The page shows this
+  call and today; the daily limit (Mac settings, 30 minutes by default) is shared.
+- **Privacy:** the mic is open only during the call; nothing is recorded. The transcript lives in the
+  page until you hang up.
+
+If live can't start, the page says why: no API key on the Mac, microphone blocked (iPhone: Settings →
+Safari → Microphone), OpenAI unreachable or the model unavailable, or today's limit reached. Push to
+talk and typing still work. If the connection drops mid-call, it chimes and says "Lost the connection".
+
+`saarthi serve` on its own takes the model, voice and limit from `SAARTHI_LIVE_MODEL`,
+`SAARTHI_LIVE_VOICE` and `SAARTHI_LIVE_CAP_MIN`; with the Mac app, its Settings → Live apply.
+
 ## Push alerts (optional)
 
 To get an alert when an approval is waiting or a task finishes, even with the page closed:
@@ -177,6 +208,7 @@ Alerts only say "Approval needed" or "Task finished", because the public ntfy se
 | Cross-site | Commands must carry a custom header and come from the page's own origin, so other websites can't trigger them. |
 | Actions | Risky actions (delete, send, buy, `rm`, `sudo`, ...) always need a tap, even with auto-approve; no answer = no. A spoken "yes" never counts. |
 | Voice | `/api/voice` has the same cookie, custom header and origin checks as other POSTs. Audio types are WebM, MP4, M4A, Ogg, WAV and MP3; at most 3 MB and 60 s; 120 an hour. It's transcribed on the Mac; the key stays there. |
+| Live voice | `/api/live/*` has the same checks as other POSTs, plus 20 calls an hour and the daily minutes cap. The phone gets a client key that expires in 60 s and only opens a Realtime call with Saarthi's own instructions and tools. The page may connect to `api.openai.com` and nowhere else (Content-Security-Policy). |
 | Limits | One task at a time; 30 tasks per hour. Each task is capped at 15 planner calls and 30 screen calls. |
 | Audit | Pairing, every task, every answer and every Stop go to `runs/remote_audit.jsonl`. |
 | Privacy | Live view only while you have it on; `--no-live-view` turns it off. Password fields are never read. |

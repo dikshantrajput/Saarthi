@@ -245,6 +245,92 @@ Files:
 The app doesn't read `.env` files. Recipes saved by the terminal version (`runs/recipes.json` in the
 project) aren't shared with the app.
 
+## Live voice
+
+A conversation with Saarthi: talk, interrupt it, ask follow-ups, while the engine does the work.
+
+**Start and stop**
+- Click **〰 Live** at the top of the popover, or press **⌥⇧Space** from anywhere (change it in
+  Settings → Live). Press it again, click **Hang up** in the pill, or just walk away: it hangs up after
+  60 seconds with nobody talking and no task running, with a soft chime.
+- Push to talk (hold ⌥Space) is unchanged. While a live call is on, holding it does nothing: just talk.
+
+**While live**
+- A small **floating pill** stays on screen in every app and Space. It shows the mascot and the state
+  (*listening*, *thinking*, *working on the task*, *speaking*, *waiting for your tap*), a live waveform, a
+  mute button and a red hang-up button. Click it to open the popover. Like the overlay, it stays out of
+  the screenshots sent to the model unless recording mode is on.
+- The popover shows the **transcript** of both sides (so you can spot a misheard word), the minutes and
+  estimated cost of this call and of today, and how fast the last reply came. The result card, the
+  steps and the approval cards work as usual.
+- Short sounds: a rising chime when the call starts, a falling one when it ends, three beeps when a
+  step needs your click. They follow the system volume.
+
+**How a conversation goes**
+- *"Saarthi, find the GST invoice from last month and email it to Rahul."* It says "On it." within
+  about a second, stays quiet while the task runs (one short progress line if it takes more than about
+  10 seconds), then says the result in one sentence. It never says "done" before the engine does, and
+  says plainly when something failed.
+- **Follow-ups:** "read the second email again", "reply to that one saying I'll be there". The voice
+  model resolves "that one" from earlier results and sends the engine a complete task ("In Mail, reply to
+  the email from Priya Shah, subject 'Dinner on Friday', saying: I'll be there."). The engine has no
+  memory of the call, so it refuses a task that leans on it ("that one", "again", "usko") and tells the
+  model to spell it out (`live.task_problem`).
+- **Interrupting** ("no wait", "ruko") stops Saarthi's voice at once and never stops a task. Say
+  **"stop"** or **"cancel"** to stop the task.
+- **Talking while a task runs:** "how's it going?" gets one line. A new request gets "I'm still on the
+  first one. Stop it, or do this next?". One task can wait its turn (shown under the steps as *Next*).
+- **Answers:** up to three short items aloud, then "the rest is on screen".
+- **Language:** it answers in the language you used (English, Hindi, Hinglish) and keeps names of
+  people, files and apps exactly.
+
+**The tap rule.** Approval questions are read aloud. A *safe* step can be answered by voice. A *risky*
+one (send, delete, `rm`, …) can't: Saarthi says "this one needs a tap; it's on your screen", and the
+engine refuses a spoken answer itself (`RemoteIO.try_answer`), whatever the voice model does.
+
+**One call at a time.** Starting live on the phone ends the Mac's call (and the other way round), so
+two voices never talk over each other.
+
+**Settings → Live**
+
+| Setting | Default | |
+|---|---|---|
+| Model | `gpt-realtime-2.1-mini` | `gpt-realtime-2.1` is better and costs about 3× as much |
+| Voice | Marin | ten voices; **Preview** plays a few seconds (OpenAI text-to-speech, about $0.0005) |
+| Daily limit | 30 minutes | Mac and phone together. At the limit Saarthi says goodbye and hangs up; push to talk still works |
+| Shortcut | ⌥⇧Space | |
+
+**Cost** (OpenAI pricing, Dec 2026; per 1M tokens, audio in / out): mini $10 / $20, full $32 / $64.
+Audio is 600 tokens a minute when you talk and 1,200 a minute when Saarthi talks, and each reply re-reads
+the conversation (mostly cached, at $0.30 per 1M). A typical minute of conversation comes to about
+**2–4 cents** on mini and **7–12 cents** on the full model. Your words are also transcribed for the
+screen with `gpt-transcribe` ($0.0045 a minute). The popover's figure is worked out from the token counts
+OpenAI reports after every reply. `runs/live_usage.jsonl` keeps one line per call: minutes, model,
+voice, cost. Never audio or words.
+
+**Privacy.** The mic is open only during a call: the pill and macOS's orange mic indicator show it.
+Audio goes from the Mac to OpenAI over an encrypted WebSocket, with the API key from your Keychain.
+Nothing is recorded to disk; the transcript is kept in memory until the next call.
+
+**When it can't start, or stops by itself**
+
+| What happened | What you see and hear | What to do |
+|---|---|---|
+| No API key, or a wrong one | "Live voice needs an OpenAI API key" / "OpenAI refused the API key" | **Settings** button → General |
+| Microphone permission off | "The microphone is off for Saarthi" | **Open Settings** → Privacy & Security → Microphone |
+| The network drops mid-call | falling chime, "Lost the connection" in the Mac's voice | the banner offers push to talk (hold ⌥Space) |
+| The live model isn't available | "The live voice model … isn't available" | pick the other model in Settings → Live, or push to talk |
+| The daily limit is reached | Saarthi says goodbye, then hangs up | push to talk, or raise the limit in Settings → Live |
+| The engine crashed | Saarthi says it has to hang up | **Restart engine** in the banner |
+| Live moved to the phone | "Live moved to your phone." | nothing: it's live there now |
+
+Under the hood: the app owns the microphone (`AVAudioEngine` with voice processing on, so Saarthi
+doesn't hear itself through the speakers) and the Realtime WebSocket. The engine provides the
+instructions and the four tools (`saarthi/live.py`), and the app maps each tool call to a bridge
+command: `run_task` → `run` (via live), `stop_task` → `stop`, `answer_approval` → `answer` (via
+voice), `status` → `status`. Engine events come back as `live_note` events, which go into the
+conversation as system messages.
+
 ## How it works
 
 ```
