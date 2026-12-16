@@ -290,6 +290,40 @@ phone page.
   shows in the task box for 3 s like any spoken task, then runs with the usual approvals; a risky
   step still needs a click. "No" drops the offer.
 
+## Conversation and memory
+
+**The conversation** is the last few tasks, kept by the engine for follow-ups. One conversation for
+everything: typed in the popover, push to talk, live voice and the phone.
+- **In the popover** the earlier tasks show above the result, small, newest at the bottom (📱 marks one
+  from the phone). A follow-up shows what it was taken to mean under your words: “can you do it for me?”
+  → exit full screen. While it runs, the same line sits under the task box.
+- **What counts as a follow-up:** a cheap pattern check, no AI: "do it", "that", "them", "the second
+  one", "his/her/their", "again", "a little more/less", "undo", "yes/sure", "reply to it". A command that
+  stands on its own ("volume 30", "do the dishes list in Notes") goes to the fixed phrases first, as before.
+  - "again", "a little more/less" and "undo" after a fixed phrase (volume, brightness, dark mode, media)
+    run at once with no AI: "volume to 40" → "a little more" → 50 → "again" → 60 → "undo" → 50.
+  - "yes" accepts the last offer, even after the 30 s window for a spoken yes.
+  - Everything else goes to the planner with a short "Conversation so far" note before the task. If it's
+    still unclear, the result is one question with the likely meaning ("Exit full screen in Chrome?")
+    and a **Yes, do it** button. A follow-up is never saved as a recipe.
+- **What a turn keeps:** your words, what they meant, the route and outcome, the result, the answer
+  (first 600 characters), a follow-up offer, a few things the task touched (the app, a URL, the label of a
+  button it pressed) and the last fixed phrase's action. Approvals are unchanged: "delete them" asks.
+- **How long:** 6 tasks; 30 minutes without a task ends it. **New conversation** (popover, Settings →
+  Memory, phone) or saying "new conversation", "forget that" or "start over" clears it on every device.
+  It is never written to disk.
+- **Cost:** the note is about 100 tokens after one task and 200–400 after a few (at most about 1,500),
+  sent with each planner call while a conversation is going. No extra model calls.
+
+**Remembered facts** (Settings → Memory): only what you ask for. Say "remember that Rahul is
+rahul@example.com" or "remember I use the Primary inbox", or add one in Settings; edit or forget them
+there, or say "forget that Rahul…". "What do you remember?" lists them. Passwords, codes and card numbers
+are refused. They live in `~/.config/saarthi/memory.json` (mode 600, this Mac only) and go to the planner
+with every task while there are fewer than 30, then only the ones that share a word with the task.
+
+Bridge commands: `{"cmd": "conversation", "clear": true}` and `{"cmd": "memory", "op": ...}`; events
+`conversation`, `resolved` and `memory` (see the top of `saarthi/bridge.py`).
+
 ## Live voice
 
 A conversation with Saarthi: talk, interrupt it, ask follow-ups, while the engine does the work.
@@ -318,10 +352,11 @@ A conversation with Saarthi: talk, interrupt it, ask follow-ups, while the engin
   sentence, without repeating what it already said. It never says "done" before the engine does, and
   says plainly when something failed.
 - **Follow-ups:** "read the second email again", "reply to that one saying I'll be there". The voice
-  model resolves "that one" from earlier results and sends the engine a complete task ("In Mail, reply to
-  the email from Priya Shah, subject 'Dinner on Friday', saying: I'll be there."). The engine has no
-  memory of the call, so it refuses a task that leans on it ("that one", "again", "usko") and tells the
-  model to spell it out (`live.task_problem`).
+  model writes the task out in full when it knows what you mean ("Reply to the email from Priya Shah,
+  subject 'Dinner on Friday', saying: I'll be there."), and otherwise passes your words as said: the
+  engine keeps the same conversation as the popover and the phone, and resolves it (see
+  [Conversation and memory](#conversation-and-memory)). A call starts with that conversation in the voice
+  model's instructions, so it knows what you did before the call; "new conversation" clears both.
 - **Interrupting** ("no wait", "ruko") stops Saarthi's voice at once and never stops a task. Say
   **"stop"** or **"cancel"** to stop the task.
 - **Talking while a task runs:** "how's it going?" gets one line. A new request gets "I'm still on the

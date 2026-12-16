@@ -174,7 +174,7 @@ on iPhone especially), talk, interrupt, ask follow-ups. **Hang up** ends it, and
   **short-lived client key** (60 seconds, enough to open one call) with Saarthi's instructions and tools
   inside it. The phone then talks to OpenAI directly over **WebRTC**. **Your real API key never leaves the Mac.**
 - **Tool calls** arrive on the WebRTC data channel and go to the usual endpoints: `/api/task` (`"via":
-  "live"`: the task must stand on its own), `/api/stop`, `/api/answer` (`"via": "voice"`) and
+  "live"`: a follow-up like "reply to that one" is fine, the engine resolves it), `/api/stop`, `/api/answer` (`"via": "voice"`) and
   `/api/state`. Whatever the Mac answers is what the voice model hears.
 - **Approvals:** the question is read aloud. A safe step can be answered by voice; **a risky one needs a
   tap**: Saarthi says "this one needs a tap; it's on your phone", plays three beeps, and the usual card
@@ -195,6 +195,21 @@ talk and typing still work. If the connection drops mid-call, it chimes and says
 
 `saarthi serve` on its own takes the model, voice and limit from `SAARTHI_LIVE_MODEL`,
 `SAARTHI_LIVE_VOICE` and `SAARTHI_LIVE_CAP_MIN`; with the Mac app, its Settings → Live apply.
+
+## Conversation and memory
+
+The phone shares the Mac's conversation: the last few tasks from the phone, the Mac, push to talk and live
+voice. Start on the Mac, then say "and send it to Rahul" on the phone ten minutes later.
+- The earlier tasks show above the result (💻 marks one from the Mac), newest at the bottom. A follow-up
+  shows what it was taken to mean ("→ exit full screen").
+- **New conversation** (above the thread, or in **Memory** at the bottom) clears it everywhere; so does
+  saying "new conversation", "forget that" or "start over". It also ends after 30 minutes without a task.
+  It's kept in the Mac's memory only, never on disk.
+- **Memory** lists the facts you asked Saarthi to remember, adds one, or forgets one. Passwords, codes and
+  card numbers are refused. They're stored on the Mac (`~/.config/saarthi/memory.json`, mode 600).
+- API: `/api/state` has `conversation` (the turns) and `memory` (the facts, or null when off).
+  `POST /api/conversation {"clear": true}`; `POST /api/memory {"op": "add" | "edit" | "remove" | "clear" |
+  "list", "text", "id"}`. The audit log records a clear or a memory change, never the fact's text.
 
 ## Push alerts (optional)
 

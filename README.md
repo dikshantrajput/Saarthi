@@ -152,7 +152,9 @@ language at a time. Details: [docs/mac-app.md](docs/mac-app.md#voice), [docs/rem
 
 A conversation with Saarthi, like a voice assistant: interrupt it, ask follow-ups ("read the second one
 again", "reply to that one saying I'll be there"), change your mind mid-task. Saarthi's own engine still
-does the work on the Mac; the voice model only talks and hands it complete tasks.
+does the work on the Mac; the voice model only talks. It hands the engine tasks in full words when it
+can, and passes a follow-up like "reply to that one" as said when it can't: the engine keeps the same
+conversation (see [Follow-ups and memory](#follow-ups-and-memory)).
 - **Start it:** click **〰 Live** in the popover, or press **⌥⇧Space** (Settings → Live). On the phone,
   tap **〰 Live**. Press again, or **Hang up**, to end it. It also hangs up after a minute of quiet.
   Push to talk stays as it is: live is the opt-in, dearer mode.
@@ -169,6 +171,32 @@ does the work on the Mac; the voice model only talks and hands it complete tasks
   is recorded to disk; `runs/live_usage.jsonl` keeps minutes and cost only. Your speech goes to OpenAI.
 
 Details: [docs/mac-app.md](docs/mac-app.md#live-voice), [docs/remote.md](docs/remote.md#live-voice).
+
+### Follow-ups and memory
+
+Saarthi keeps the **conversation**: the last few tasks, so you can follow up without repeating yourself.
+- "how do I exit full screen?" → the answer. Then "can you do it for me?" → it exits full screen.
+- "read my first 3 unread emails", then "reply to the second one saying I'll call tomorrow".
+- "volume to 40", then "a little more" (50), "again" (60), "undo". The same for brightness. These redo the
+  last fixed-phrase command instantly, with no AI.
+- "yes" / "sure" accepts the last offer ("Want me to open his latest game?").
+- It's one conversation for the popover, push to talk, live voice and the phone: start on the Mac and say
+  "and send it to Rahul" on the phone ten minutes later.
+- A follow-up shows what it was taken to mean under your words ("→ exit full screen"), and the run's
+  `summary.json` records it as `resolved_task`. If it's still unclear, Saarthi asks one short question
+  with the likely meaning ("Exit full screen in Chrome?"); "yes" runs it.
+- Memory never skips safety: "delete them" still asks before deleting.
+- **How long:** the last 6 tasks, gone after 30 minutes without a task. Say **"new conversation"**,
+  **"forget that"** or **"start over"**, or press **New conversation** in the popover, Settings → Memory, or
+  on the phone. It's held in memory only: nothing from it is written to disk (run logs are unchanged).
+- **Cost:** a task gets a short "Conversation so far" note before it, only while a conversation is going:
+  about 100 tokens after one task, 200–400 after a few, at most about 1,500. No extra model calls.
+
+**Remembered facts** are only what you ask for: "remember that Rahul is rahul@example.com", "remember I use
+the Primary inbox". "What do you remember?" lists them; "forget that Rahul…" removes one; Settings →
+Memory (Mac) and Memory (phone) show and edit the list. Saarthi never saves anything on its own, and it
+refuses passwords, codes and card numbers. They're kept in `~/.config/saarthi/memory.json` (mode 600, this
+Mac only; `SAARTHI_CONFIG_DIR` moves it), and the AI gets them with tasks they relate to.
 
 ### Remote control from your phone
 
@@ -289,6 +317,8 @@ saarthi/
   cli.py            entry point (`saarthi`, `saarthi serve`, `saarthi bridge`)
   bridge.py         `saarthi bridge`: JSON-lines engine for the menu-bar app (BridgeIO)
   pipeline.py       the route chain: rules -> recipes -> planner -> screen
+  conversation.py   short-term conversation: recent turns, follow-up detection, the planner's note
+  memory.py         remembered facts ("remember that ..."), secret refusal, memory.json
   errors.py         plain-language error messages, timeouts, permission checks
   rules.py          route 1: fixed phrases
   recipes.py        route 2: save and replay confirmed runs
