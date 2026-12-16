@@ -118,7 +118,10 @@ TOOLS = [
         "followup": {**NSTR, "description": FOLLOWUP_RULE},
         "followup_task": {**NSTR, "description": "when followup offers a next step: that task as the user would "
                           "ask it, standing on its own, with names instead of pronouns (\"Open Magnus Carlsen's "
-                          "latest game on chess.com\"). null otherwise."}}),
+                          "latest game on chess.com\"). null otherwise."},
+        "resolved_task": {**NSTR, "description": "only when the task leaned on the conversation so far (\"do it\", "
+                          "\"the second one\", \"his\"): the task in full words, e.g. \"exit full screen in Google "
+                          "Chrome\". null otherwise."}}),
     fn("look", "See the screen once: one screenshot of an app's front window, as an image. Only when get_ui "
        "can't find what you need (a canvas, an odd custom widget). At most 3 per task. Then click_at, and go "
        "back to get_ui / read_text / type_text.",
@@ -223,11 +226,22 @@ Rules:
 - If a tool fails twice the same way, switch route instead of repeating it.
 - Pausing, resuming or skipping media (YouTube, Spotify, Music): media_key, nothing else.
 - Chrome blocks AppleScript "execute javascript" by default; don't use it.
-- Finish with the done tool (in the same reply as your last action). Don't ask the user questions.
+- Finish with the done tool (in the same reply as your last action). Don't ask the user questions (except
+  the one below, when a reference is unclear).
 - Chat ("hey", "thanks", "what can you do?") and questions you can answer without the Mac: no actions,
   just done, with the reply in `answer` (short) and a few words in `summary`. No followup.
 - `intent` is read to the user when they approve the step: say what it achieves in their terms
-  ("Move report.pdf to the Trash", "Send the email to Rahul"), never the command itself."""
+  ("Move report.pdf to the Trash", "Send the email to Rahul"), never the command itself.
+
+Conversation: a "Conversation so far" note may come before the task: the person's last few tasks with you
+(newest last), from the Mac, the phone or a voice call. Resolve "do it", "that", "the second one", "his",
+"reply to it", "yes" from it: "can you do it for me?" after "how do I exit full screen?" means exit full
+screen. Then put the task in full words in done's `resolved_task`. Use names, subjects and senders from
+the earlier answers. If it is still unclear, do nothing and finish with done: `followup` one short question
+with the likely meaning ("Exit full screen in Chrome?"), `followup_task` that meaning as a full task,
+summary a few words; never just "What would you like me to do?". Steps from a follow-up are approved like
+any other. A "Things the person asked you to remember" note holds facts they told you (names, addresses,
+preferences): use them when they apply."""
 
 
 READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "read_text", "wait",

@@ -345,7 +345,7 @@ class Planner(unittest.TestCase):
     def test_schema_and_prompt(self):
         done = next(t for t in TOOLS if t["name"] == "done")
         props = done["parameters"]["properties"]
-        self.assertEqual(set(done["parameters"]["required"]), {"summary", "answer", "followup", "followup_task"})
+        self.assertEqual(set(done["parameters"]["required"]), {"summary", "answer", "followup", "followup_task", "resolved_task"})
         self.assertIn("Never name apps, browsers, sites, menus or clicks", props["summary"]["description"])
         self.assertIn("At most 8 words", props["summary"]["description"])
         self.assertIn("at most 15 words", props["followup"]["description"])

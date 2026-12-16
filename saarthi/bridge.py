@@ -22,6 +22,14 @@ Commands (app -> stdin):
         any of these: the talk level and the follow-ups setting (Settings), the person is talking
         (push to talk or live voice activity), another app is using the mic, Esc. See
         saarthi/narrator.py.
+  {"cmd": "conversation", "clear": bool}            the short-term conversation (conversation.py):
+        answered by a "conversation" event {"turns": [...], "reason"}; clear: the New conversation
+        button. The same event comes whenever a task ends or the conversation clears or expires,
+        from any device. A turn: {"said", "resolved", "route", "outcome", "final_text", "answer",
+        "followup", "offer_task", "via", "ts"}.
+  {"cmd": "memory", "op": "list" | "add" | "edit" | "remove" | "clear", "text", "id"}   remembered
+        facts (memory.py): answered by a "memory" event {"facts": [{"id", "text", "ts"}], "result"?:
+        {"ok", "message"}}. add refuses passwords, codes and card numbers (result says why).
   {"cmd": "quit"}
 
 Live voice (saarthi/live.py). The app owns the microphone and the Realtime connection; the voice
@@ -60,7 +68,10 @@ aloud. task_start has "quick" (a rule or recipe: no acknowledgement). task_end m
 {"text", "task", "offer"}, one useful sentence after the result ("Want me to open his latest
 game?"), shown under the result; an offer with a task can be accepted by voice ("yes": the "heard"
 event comes back as action "task" with the offered task, which runs like any other) or a click. task_end's "summary" has route, outcome, final_text (one sentence), answer (markdown, empty
-unless the task asked for information), wall_secs, model_calls, actions, screenshots, verdict.
+unless the task asked for information), wall_secs, model_calls, actions, screenshots, verdict, and
+resolved_task when the task leaned on the conversation ("can you do it for me?" -> "exit full screen").
+A "resolved" event {"text"} says the same as soon as it is known (before the task ends for "again",
+"a little more", "yes"): shown under the person's words.
 When a task didn't finish, task_end also has "problem" and "fix" (errors.explain): what went wrong
 and one thing to try, in plain words.
 
@@ -130,19 +141,41 @@ def restart_overlay() -> None:
         pass
 
 
+def memory_command(memory, msg: dict) -> dict:
+    """Settings > Memory on the Mac and the phone: {"facts", "result"?}. Same for both."""
+    if memory is None:
+        return {"facts": [], "result": {"ok": False, "message": "Memory is off."}}
+    op, text, fid = str(msg.get("op") or "list"), str(msg.get("text") or ""), str(msg.get("id") or "")
+    result = None
+    if op == "add":
+        ok, message = memory.add(text)
+        result = {"ok": ok, "message": message}
+    elif op == "edit":
+        ok, message = memory.edit(fid, text)
+        result = {"ok": ok, "message": message}
+    elif op == "remove":
+        result = {"ok": memory.remove(fid), "message": "Forgotten."}
+    elif op == "clear":
+        result = {"ok": True, "message": f"Forgot {memory.clear()} things."}
+    return {"facts": memory.facts(), **({"result": result} if result else {})}
+
+
 class Bridge:
     def __init__(self, out, run_task=None, make_args=make_bridge_args, runs_dir: Path | None = None,
-                 permissions_fn=permissions, transcribe=None):
+                 permissions_fn=permissions, transcribe=None, memory=None):
         quick = None
         if run_task is None:
             from saarthi.pipeline import quick_route as quick
             from saarthi.pipeline import run_task
+            if memory is None:
+                from saarthi.memory import Memory
+                memory = Memory()
         self._out, self._out_lock = out, threading.Lock()
         self.runs_dir = runs_dir or Path(os.environ.get("SAARTHI_RUNS", "runs"))
         self.permissions_fn = permissions_fn
         self.bus = EventBus(keep=2000)
         self.runner = Runner(self.bus, make_args, run_task, io_factory=self._make_io, max_per_hour=10**6,
-                             quick=quick)
+                             quick=quick, memory=memory)
         self.remote = None
         self._notify = None
         self._closed = threading.Event()
@@ -245,6 +278,13 @@ class Bridge:
             threading.Thread(target=self.tts, args=(msg,), daemon=True).start()
         elif cmd == "voice_preview":
             threading.Thread(target=self.voice_preview, args=(msg,), daemon=True).start()
+        elif cmd == "conversation":
+            if msg.get("clear"):
+                self.runner.clear_conversation("button")  # publishes the "conversation" event
+            else:
+                self.emit("conversation", turns=self.runner.conversation.public(), reason="asked")
+        elif cmd == "memory":
+            self.emit("memory", **memory_command(self.runner.memory, msg))
         elif cmd == "ping":
             self.emit("pong")
         elif cmd == "quit":

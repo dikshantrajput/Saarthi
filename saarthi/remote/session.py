@@ -100,6 +100,11 @@ class RemoteIO:
         self.bus.publish("step", n=n, text=text, state=state, **{k: v for k, v in meta.items() if v})
         return n
 
+    def resolved(self, text: str) -> None:
+        """What a follow-up meant ("can you do it for me?" -> "exit full screen"), shown under the
+        person's words."""
+        self.bus.publish("resolved", text=text)
+
     def tell(self, text: str, kind: str = "milestone") -> None:
         """A line for the person while the task runs (the planner's tell_user): shown at once,
         and said aloud when the narrator decides it's worth it."""
@@ -188,7 +193,7 @@ class Runner:
     (enqueue): it starts when the running one ends. Stop drops it."""
 
     def __init__(self, bus: EventBus, make_args, run_task, io_factory, keep_awake=None,
-                 max_per_hour: int = 30, narrate: bool = True, quick=None):
+                 max_per_hour: int = 30, narrate: bool = True, quick=None, conversation=None, memory=None):
         self.bus = bus
         self.make_args = make_args      # (task, opts) -> argparse.Namespace
         self.run_task = run_task        # pipeline.run_task
@@ -210,6 +215,18 @@ class Runner:
         self._lock = threading.Lock()
         from saarthi.narrator import Narrator
         self.narrator = Narrator(bus) if narrate else None   # what gets said while a task runs
+        # The short-term conversation, one for every way in (the Mac, push to talk, live voice, the
+        # phone): conversation.py. Long-term memory (memory.py) only when the caller gives one.
+        from saarthi.conversation import Conversation
+        self.conversation = conversation if conversation is not None else Conversation()
+        self.conversation.on_change = lambda turns, reason: bus.publish("conversation", turns=turns, reason=reason)
+        self.memory = memory
+        if memory is not None:
+            memory.on_change = lambda facts: bus.publish("memory", facts=facts)
+
+    def clear_conversation(self, reason: str = "button") -> None:
+        self.offer = None
+        self.conversation.clear(reason)
 
     @property
     def running(self) -> bool:
@@ -290,6 +307,8 @@ class Runner:
         args, args_error, quick = None, None, False
         try:
             args = self.make_args(task, opts)
+            if hasattr(args, "__dict__"):  # an argparse.Namespace (tests may pass a plain dict)
+                args.conversation, args.memory, args.via = self.conversation, self.memory, via
             quick = bool(self.quick and not opts.get("dry_run") and self.quick(task, args))
         except Exception as e:  # reported below, after task_start, like any other failure
             args_error = e
@@ -316,7 +335,7 @@ class Runner:
             io.say(f"Error: {summary['final_text']}")
         finally:
             keep = ("route", "outcome", "final_text", "answer", "verdict", "wall_secs", "model_calls", "actions",
-                    "screenshots")
+                    "screenshots", "resolved_task")
             from saarthi.errors import explain
             from saarthi.narrator import BUSY_SECS, DEFAULT_FOLLOWUPS, OFFER_SECS, pick_followup
             problem, fix = explain(summary.get("outcome") or "", summary.get("final_text") or "")
@@ -341,11 +360,17 @@ class Runner:
                 threading.Thread(target=self._start_queued, args=(threading.current_thread(),), daemon=True).start()
 
     def pending_offer(self) -> dict | None:
-        """The follow-up offer a spoken "yes" would accept now: {"text", "task", "until"}, or None."""
-        o = self.offer
-        if o is None or self.running or time.time() > o["until"]:
+        """The follow-up offer a spoken "yes" would accept now: {"text", "task", "until"}, or None.
+        Just after the task: the offer said. Later, while the conversation lasts: its last turn's offer."""
+        if self.running:
             return None
-        return o
+        o = self.offer
+        if o is not None and time.time() <= o["until"]:
+            return o
+        last = self.conversation.last()
+        if last is not None and last.offer_task:
+            return {"text": last.followup, "task": last.offer_task, "until": time.time()}
+        return None
 
     def stop(self) -> bool:
         """Stops the running task before its next step, and drops a waiting one."""

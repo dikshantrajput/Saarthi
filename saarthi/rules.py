@@ -40,6 +40,9 @@ class Rule:
     run: Callable[[], tuple[bool, str]] = field(repr=False)
     fallthrough_on_fail: bool = False  # e.g. unknown app name -> let the AI try
     lines: tuple[str, ...] = ()        # said when it worked; one is picked, so it doesn't sound canned
+    # What it does, as data, for "again", "a little more", "undo" (adjust). {"kind": ...}; a volume
+    # change also keeps "prev", the level before it ran.
+    action: dict | None = None
 
     def spoken(self, ok: bool, msg: str = "", rng: random.Random | None = None) -> str:
         """The line to say for this result. Empty when it failed (the error explains that)."""
@@ -178,8 +181,13 @@ def _media_rule(low: str) -> Rule | None:
         cmd, words = _MEDIA_VERBS[m["verb"]], m["what"]
     target = ("Spotify" if "spotify" in words else "Music" if "apple music" in words
               else "browser" if re.search(r"\b(youtube|yt|video)\b", words) else None)
+    return _media_rule_for(cmd, target)
+
+
+def _media_rule_for(cmd: str, target: str | None) -> Rule:
     where = {"Spotify": "Spotify", "Music": "Music", "browser": "browser media key"}.get(target, "whatever is playing")
-    return Rule(f"media: {cmd.replace('_', '/')} ({where})", lambda: _media(cmd, target), lines=_MEDIA_LINES[cmd])
+    return Rule(f"media: {cmd.replace('_', '/')} ({where})", lambda: _media(cmd, target), lines=_MEDIA_LINES[cmd],
+                action={"kind": "media", "cmd": cmd, "target": target})
 
 
 def _new_tab(browser: str | None) -> tuple[bool, str]:
@@ -205,8 +213,99 @@ def _looks_like_app_name(name: str) -> bool:
     return 0 < len(words) <= 3 and not (set(words) & _NOT_APP_WORDS)
 
 
-def _script_rule(label: str, script: str, done: str, lines: tuple[str, ...] = ()) -> Rule:
-    return Rule(label, lambda: (osascript(script)[0], done), lines=lines)
+def _script_rule(label: str, script: str, done: str, lines: tuple[str, ...] = (), action: dict | None = None) -> Rule:
+    return Rule(label, lambda: (osascript(script)[0], done), lines=lines, action=action)
+
+
+# ---- volume and brightness: data, so "again", "a little more" and "undo" can redo them ------------ #
+
+VOLUME_STEP = 10
+BRIGHTNESS_STEP = 2      # key presses; one is 1/16 of the range
+
+
+def volume_rule(value: int | None = None, delta: int | None = None) -> Rule:
+    """Set the volume to value, or move it by delta. Keeps the level before ("prev") in the
+    action, for "undo", and says the new level."""
+    action: dict = {"kind": "volume", **({"value": value} if value is not None else {"delta": delta})}
+    if value is not None:
+        value = max(0, min(100, int(value)))
+        action["value"] = value
+        label, target = f"set volume to {value}", str(value)
+    else:
+        label, target = f"volume {'up' if delta >= 0 else 'down'} {abs(delta)}", f"p + ({delta})"
+    rule = Rule(label, lambda: (False, ""), action=action,
+                lines=_volume_lines(value) if value is not None else
+                (("Turned it up.", "A bit louder.", "Louder.") if delta >= 0 else
+                 ("Turned it down.", "A bit quieter.", "Quieter.")))
+
+    def run() -> tuple[bool, str]:
+        ok, out = osascript("set p to output volume of (get volume settings)\n"
+                            f"set volume output volume ({target})\n"
+                            "return (p as string) & \",\" & ((output volume of (get volume settings)) as string)")
+        if not ok:
+            return False, out
+        try:
+            prev, now = (int(float(x)) for x in out.strip().split(",")[:2])
+        except ValueError:
+            return True, f"volume {label}"
+        action["prev"] = prev
+        rule.lines = _volume_lines(now)
+        return True, f"volume set to {now}"
+    rule.run = run
+    return rule
+
+
+def brightness_rule(delta: int) -> Rule:
+    """Screen brightness up or down by |delta| presses of the brightness keys (System Events)."""
+    up = delta >= 0
+    code = 144 if up else 145
+    script = 'tell application "System Events"\n' + f"key code {code}\n" * abs(delta) + "end tell"
+    return _script_rule(f"brightness {'up' if up else 'down'} {abs(delta)}", script,
+                        f"brightness {'up' if up else 'down'}",
+                        ("Brighter.", "A bit brighter.", "Turned it up.") if up else
+                        ("Dimmer.", "A bit dimmer.", "Turned it down."),
+                        action={"kind": "brightness", "delta": delta})
+
+
+def adjust(action: dict | None, how: str) -> Rule | None:
+    """The rule for "again", "more", "less" or "undo" after a rule's action, with no AI.
+    None when it doesn't apply (then the planner gets the conversation instead)."""
+    if not action:
+        return None
+    kind = action.get("kind")
+    if kind == "volume":
+        if how == "again":
+            return volume_rule(action.get("value")) if "value" in action else volume_rule(delta=action["delta"])
+        if how in ("more", "less"):
+            return volume_rule(delta=VOLUME_STEP if how == "more" else -VOLUME_STEP)
+        if how == "undo" and action.get("prev") is not None:
+            return volume_rule(action["prev"])
+        return None
+    if kind == "brightness":
+        d = int(action.get("delta") or BRIGHTNESS_STEP)
+        return brightness_rule({"again": d, "more": BRIGHTNESS_STEP, "less": -BRIGHTNESS_STEP, "undo": -d}[how])
+    if kind == "mute":
+        if how in ("again", "undo"):
+            on = bool(action.get("on")) == (how == "again")
+            return match_rule("mute" if on else "unmute")
+        return None
+    if kind == "dark":
+        val = action.get("value")
+        if how == "again" or (how == "undo" and val == "not dark mode"):
+            return _dark_rule(val)
+        if how == "undo":
+            return _dark_rule("false" if val == "true" else "true")
+        return None
+    if kind == "media":
+        cmd = action.get("cmd")
+        if how == "undo":
+            cmd = {"next": "previous", "previous": "next", "pause": "play", "play": "pause"}.get(cmd, cmd)
+        elif how != "again":
+            return None
+        return _media_rule_for(cmd, action.get("target"))
+    if kind == "repeat" and how == "again":
+        return match_rule(action.get("task") or "")
+    return None
 
 
 # "search for X" on its own is a web search, unless X is something on this Mac or in an account
@@ -233,6 +332,21 @@ def _web_search(q: str, browser: str | None) -> Rule | None:
 
 
 def match_rule(task: str) -> Rule | None:
+    rule = _match_rule(task)
+    if rule is not None and rule.action is None:
+        rule.action = {"kind": "repeat", "task": clean_command(task)}
+    return rule
+
+
+def _dark_rule(val: str) -> Rule:
+    lines = {"true": ("Dark mode's on.", "Dark mode it is.", "Gone dark."),
+             "false": ("Dark mode's off.", "Light mode it is.", "Back to light.")}.get(val, ("Switched.", "Done."))
+    return _script_rule(f"dark mode -> {val}",
+                        f'tell application "System Events" to tell appearance preferences to set dark mode to {val}',
+                        f"dark mode {val}", lines, action={"kind": "dark", "value": val})
+
+
+def _match_rule(task: str) -> Rule | None:
     t = clean_command(task).rstrip(".!").strip()
     low = t.lower()
     if len(low) != len(t):  # lower() changed the length (rare letters): no slicing by position
@@ -285,23 +399,29 @@ def match_rule(task: str) -> Rule | None:
                  r"(?:\s+(?:up|down))?\s+)?(?:the\s+)?(?:system\s+|mac\s+)?(?:volume|sound)(?:\s+level)?\s+"
                  r"(?:to\s+|at\s+)?(?P<n>\d{1,3})\s*(?:%|percent)?$", low)
     if m:
-        n = min(int(m["n"]), 100)
-        return _script_rule(f"set volume to {n}", f"set volume output volume {n}", f"volume set to {n}",
-                            _volume_lines(n))
+        return volume_rule(min(int(m["n"]), 100))
     if low in ("mute", "mute volume", "mute sound", "mute the volume", "mute the sound"):
-        return _script_rule("mute", "set volume output muted true", "muted", ("Muted.", "Sound's off."))
+        return _script_rule("mute", "set volume output muted true", "muted", ("Muted.", "Sound's off."),
+                            action={"kind": "mute", "on": True})
     if low in ("unmute", "unmute volume", "unmute sound", "unmute the volume", "unmute the sound"):
-        return _script_rule("unmute", "set volume output muted false", "unmuted", ("Sound's back on.", "Unmuted."))
+        return _script_rule("unmute", "set volume output muted false", "unmuted", ("Sound's back on.", "Unmuted."),
+                            action={"kind": "mute", "on": False})
     m = re.match(r"^(?:(?P<v>increase|raise|decrease|lower|reduce)\s+(?:the\s+)?(?:volume|sound)"
                  r"|(?:turn\s+)?(?:the\s+)?(?:volume|sound)\s+(?P<d>up|down)"
                  r"|turn\s+(?P<d2>up|down)\s+(?:the\s+)?(?:volume|sound))$", low)
     if m:
         up = m["v"] in ("increase", "raise") or (m["d"] or m["d2"]) == "up"
-        return _script_rule(f"volume {'up' if up else 'down'} 10",
-                            f"set volume output volume ((output volume of (get volume settings)) + {10 if up else -10})",
-                            f"volume {'up' if up else 'down'}",
-                            ("Turned it up.", "A bit louder.", "Louder.") if up else
-                            ("Turned it down.", "A bit quieter.", "Quieter."))
+        return volume_rule(delta=VOLUME_STEP if up else -VOLUME_STEP)
+
+    # brightness: the brightness keys, a couple of presses at a time
+    m = re.match(r"^(?:(?P<v>increase|raise|decrease|lower|reduce|dim)\s+(?:the\s+)?(?:screen\s+|display\s+)?brightness"
+                 r"|(?:turn\s+)?(?:the\s+)?(?:screen\s+|display\s+)?brightness\s+(?P<d>up|down)"
+                 r"|turn\s+(?P<d2>up|down)\s+(?:the\s+)?(?:screen\s+|display\s+)?brightness"
+                 r"|make\s+(?:the\s+)?(?:screen|display)\s+(?P<adj>brighter|dimmer|darker)"
+                 r"|dim\s+(?:the\s+)?(?:screen|display))$", low)
+    if m:
+        up = m["v"] in ("increase", "raise") or (m["d"] or m["d2"]) == "up" or m["adj"] == "brighter"
+        return brightness_rule(BRIGHTNESS_STEP if up else -BRIGHTNESS_STEP)
 
     # media: Spotify/Music via AppleScript, YouTube etc. via the media key
     rule = _media_rule(low)
@@ -318,11 +438,7 @@ def match_rule(task: str) -> Rule | None:
         else:
             on = (m["pre"] or m["post"] or ("off" if m["verb"] in ("disable", "deactivate") else "on")) == "on"
             val = "true" if (m["mode"] == "dark") == on else "false"
-        lines = {"true": ("Dark mode's on.", "Dark mode it is.", "Gone dark."),
-                 "false": ("Dark mode's off.", "Light mode it is.", "Back to light.")}.get(val, ("Switched.", "Done."))
-        return _script_rule(f"dark mode -> {val}",
-                            f'tell application "System Events" to tell appearance preferences to set dark mode to {val}',
-                            f"dark mode {val}", lines)
+        return _dark_rule(val)
     if low in LOCK:
         return _script_rule("lock screen",
                             'tell application "System Events" to keystroke "q" using {control down, command down}',

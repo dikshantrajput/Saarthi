@@ -105,7 +105,11 @@ def pick_followup(summary: dict, mode: str, busy: bool) -> dict | None:
     is "What's next?" after "a few things"), and when the person is busy (another task asked
     within BUSY_SECS)."""
     text = " ".join(str(summary.get("followup") or "").split())
-    if not text or summary.get("outcome") != "finished" or mode == "off" or busy:
+    if not text or summary.get("outcome") != "finished":
+        return None
+    if summary.get("clarify"):  # "Exit full screen in Chrome?": the result itself, whatever the setting
+        return {"text": text, "task": summary.get("followup_task") or None, "offer": True}
+    if mode == "off" or busy:
         return None
     route = summary.get("route") or ""
     if route == "recipe" or (route == "rules" and text != WHATS_NEXT):

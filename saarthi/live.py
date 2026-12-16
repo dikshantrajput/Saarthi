@@ -8,8 +8,10 @@ tested place:
 - the model's instructions and tools (session_config): the Mac sends them in session.update,
   the phone gets them baked into its short-lived client key (mint_client_secret)
 - what each tool call does (run_task, stop_task, answer_approval, status). A spoken answer
-  never approves a risky step (RemoteIO.try_answer refuses "via": "voice"). A task must stand
-  on its own, because the planner has no memory of the conversation (task_problem).
+  never approves a risky step (RemoteIO.try_answer refuses "via": "voice"). A task may lean on
+  the conversation ("reply to the second one"): the engine keeps the same short-term
+  conversation for every device (conversation.py) and resolves it. The call starts with that
+  conversation in its instructions, so the voice model and the engine know the same recent tasks.
 - what the engine tells the model while a call is live (note_for): task_start, important log
   lines, approval questions, the narrator's lines while a task runs (milestones, findings, a slow
   step, the long-task line: narrator.py decides when), task_end with the answer and the findings
@@ -92,7 +94,8 @@ How you sound
 
 Doing things
 - When they ask for something on the Mac, say a two- or three-word acknowledgement ("On it." / "Ho jayega.") and call run_task in the same turn.
-- run_task must be one complete, self-contained instruction. The engine has NO memory of this call. Resolve every "that one", "the second email", "uska reply", "again" from earlier results into exact names, subjects, senders, file names and apps. Example: after a list of emails, "reply to the second one saying I'll be there" becomes run_task("In Mail, reply to the email from Priya Shah with subject 'Dinner on Friday', saying: I'll be there."). If you can't resolve it, ask one short question instead.
+- The engine remembers the last few tasks and their results (from this call, the Mac and the phone) and resolves "that one", "the second email", "uska reply", "again", "a little more". When you know exactly what they mean, write it out with exact names, subjects, senders and apps: after a list of emails, "reply to the second one saying I'll be there" becomes run_task("Reply to the email from Priya Shah with subject 'Dinner on Friday', saying: I'll be there."). When you aren't sure, pass their words as they said them ("reply to the second one saying I'll be there"); the engine works it out or asks. Don't ask them to repeat what's in the conversation.
+- "New conversation" / "forget that" / "start over": call run_task with their words; it clears the engine's memory of earlier tasks. Then forget those tasks yourself too.
 - While a task runs, stay quiet, except when the engine sends a progress note or a finding: say it in a few words, in your own way ("Opening Gmail." / "Found three unread."; a finding in one short sentence), then stop. No filler, no guesses, nothing the note doesn't say. If they start talking or interrupt you, drop that line for good: never go back to it.
 - Never say something is done until a task-ended note says so. If it failed or stopped, say so plainly with the one-line reason, and the fix if there is one.
 - Answers: say at most three short items, then "the rest is on screen". The full answer is already on their screen. Never repeat a finding you already said during the task: say only what's new, or "That's all three; the full text is on screen."
@@ -117,8 +120,9 @@ Notes in this conversation that start with "[engine]" come from Saarthi's engine
 TOOLS = [
     {
         "type": "function", "name": "run_task",
-        "description": "Ask Saarthi's engine to do one thing on the Mac. The engine has no memory of this call: the "
-                       "task must be complete and self-contained (exact names, subjects, files, apps).",
+        "description": "Ask Saarthi's engine to do one thing on the Mac. Write it out with exact names, subjects, "
+                       "files and apps when you know them; the engine also remembers the last few tasks and "
+                       "resolves \"that one\", \"again\", \"a little more\" itself.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -169,10 +173,15 @@ def instructions(owner: str) -> str:
     return INSTRUCTIONS.replace("{surface}", surface_of(owner))
 
 
+CONTEXT_CHARS = 3000   # the conversation in a call's instructions: about 750 text tokens, cached after the first turn
+
+
 def session_config(model: str = DEFAULT_MODEL, voice: str = DEFAULT_VOICE, owner: str = "mac",
-                   keywords: list[str] | None = None) -> dict:
+                   keywords: list[str] | None = None, context: str = "") -> dict:
     """The Realtime session (GA shape): what the Mac sends in session.update and what the phone's
-    client key is minted with. Audio is 24 kHz 16-bit mono PCM on the Mac; WebRTC ignores the format."""
+    client key is minted with. Audio is 24 kHz 16-bit mono PCM on the Mac; WebRTC ignores the format.
+    context: the engine's conversation so far (conversation.Conversation.block), so the voice
+    model knows the tasks done before the call, on any device."""
     from saarthi.voice import LANGUAGES, PROMPT, clean_keywords
     transcription: dict = {"model": TRANSCRIBE_MODEL, "languages": LANGUAGES, "prompt": PROMPT}
     words = clean_keywords(keywords or [])
@@ -181,7 +190,8 @@ def session_config(model: str = DEFAULT_MODEL, voice: str = DEFAULT_VOICE, owner
     return {
         "type": "realtime",
         "model": model if model in MODELS else DEFAULT_MODEL,
-        "instructions": instructions(owner),
+        "instructions": instructions(owner) + (
+            "\n\nBefore this call (the engine's memory; the person may refer to it):\n" + context if context else ""),
         "output_modalities": ["audio"],
         "audio": {
             "input": {
@@ -203,33 +213,14 @@ def session_config(model: str = DEFAULT_MODEL, voice: str = DEFAULT_VOICE, owner
     }
 
 
-# ---- a task must stand on its own ---------------------------------------------------------------- #
-
-_LEANS = re.compile(
-    r"\b(that one|this one|the other one|the same one|the other (?:file|email|mail|one)"
-    r"|that (?:email|mail|file|message|document|doc|link|chat|attachment|folder|note|event|meeting|thread|pdf)"
-    r"|those (?:emails|mails|files|messages|ones)|these (?:emails|files|ones)"
-    r"|the (?:first|second|third|fourth|fifth|last|previous|above|earlier) one"
-    r"|again|as before|like before|same as before|phir se|dobara|doosra wala|dusra wala|pehla wala|wahi wala"
-    r"|usko|uska|uski|isko|iska|iski)\b", re.I)
-_PRONOUN = re.compile(r"\b(it|them|him|her|that|this|there|those|these|woh|wo|vo|ye|yeh)\b", re.I)
-
+# ---- what the engine takes ------------------------------------------------------------------------- #
 
 def task_problem(task: str) -> str | None:
-    """Why a task can't go to the engine as it is, or None. The planner has no memory of the
-    call, so "reply to that one" must arrive as "reply to the email from Priya about ...".
-    Cheap and conservative: it catches the usual ways a follow-up leans on the conversation."""
-    t = (task or "").strip()
-    if not t:
+    """Why a task can't go to the engine as it is, or None. A follow-up that leans on the
+    conversation ("reply to that one") is fine: the engine resolves it (conversation.py)."""
+    if not (task or "").strip():
         return "The task is empty."
-    m = _LEANS.search(t)
-    if m is None and len(t.split()) <= 4:
-        m = _PRONOUN.search(t)
-    if m is None:
-        return None
-    return (f"The task says {m.group(0)!r}, which only makes sense inside this call: the engine has no memory of "
-            "it. Rewrite the task with the exact names, subjects, senders, files and app from earlier results, "
-            "then call run_task again. If you don't know which one they mean, ask them.")
+    return None
 
 
 # ---- the tools, on the engine's side --------------------------------------------------------------- #
@@ -311,6 +302,11 @@ def note_for(ev: dict, owner: str = "mac") -> dict | None:
     t = ev.get("type")
     if t == "task_start":
         return {"text": f"[engine] Task started: {ev.get('task', '')}", "respond": False}
+    if t == "resolved" and ev.get("text"):
+        return {"text": f"[engine] The engine took that to mean: {ev['text']}", "respond": False}
+    if t == "conversation" and ev.get("reason") not in (None, "turn"):
+        return {"text": "[engine] The conversation was cleared (a new conversation, or a long pause): forget earlier "
+                        "tasks and results, and don't refer to them.", "respond": False}
     if t == "confirm":
         intent = ev.get("intent") or "Allow this step?"
         if ev.get("risk"):
@@ -416,7 +412,9 @@ class LiveHub:
                 self.keywords = list(keywords)
 
     def session(self, owner: str) -> dict:
-        return session_config(self.model, self.voice, owner, self.keywords)
+        conv = getattr(self.runner, "conversation", None)
+        context = conv.block(CONTEXT_CHARS) if conv is not None else ""
+        return session_config(self.model, self.voice, owner, self.keywords, context)
 
     # ---- the call ---- #
 

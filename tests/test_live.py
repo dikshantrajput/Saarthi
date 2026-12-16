@@ -1,5 +1,5 @@
 """Live voice (saarthi/live.py): the tool mapping on the Mac (bridge) and the phone (server),
-risky approvals refused by voice, follow-ups that must stand on their own, one live call at a
+risky approvals refused by voice, follow-ups resolved by the engine's conversation, one live call at a
 time, the notes the engine feeds the voice model, cost and the daily cap. Fake tasks and a fake
 key minter; nothing calls OpenAI or touches the Mac."""
 import http.client
@@ -36,25 +36,21 @@ GOOD = "In Mail, reply to the email from Priya Shah with subject 'Dinner on Frid
 
 
 class FollowUpTests(unittest.TestCase):
-    """The planner has no memory of the call: follow-ups must arrive self-contained."""
+    """The engine keeps the conversation (conversation.py), so a follow-up may lean on it: the
+    voice model passes it on and the engine resolves it, instead of a refusal."""
 
-    def test_follow_ups_that_lean_on_the_call_are_refused(self):
-        for t in ["reply to that one saying I'll be there", "read the second one again", "read the second email again",
-                  "open it", "delete them", "usko reply karo ki main aa raha hoon", "doosra wala file bhejo Rahul ko",
-                  "send that file to Rahul", "the other file", "phir se padho"]:
-            self.assertIsNotNone(live.task_problem(t), t)
-
-    def test_self_contained_tasks_pass(self):
-        for t in [GOOD, "Find the GST invoice PDF from November 2026 in Downloads and email it to Rahul Mehta in Mail.",
-                  "In Mail, read the second email in the inbox, from Amazon with subject 'Your order has shipped'.",
-                  "volume 30", "Rahul ko WhatsApp pe 'running late' bhej do", "open Notes"]:
+    def test_follow_ups_that_lean_on_the_call_are_taken(self):
+        for t in ["reply to that one saying I'll be there", "read the second one again", "open it", "delete them",
+                  "usko reply karo ki main aa raha hoon", "send that file to Rahul", "phir se padho", GOOD]:
             self.assertIsNone(live.task_problem(t), t)
+        self.assertIsNotNone(live.task_problem("  "))
 
-    def test_refusal_tells_the_model_how_to_fix_it(self):
-        res = live.run_task(mock.Mock(), "reply to that one", {})
-        self.assertFalse(res["ok"])
-        self.assertIn("no memory", res["error"])
-        self.assertIn("run_task again", res["error"])
+    def test_a_leaning_task_reaches_the_runner(self):
+        runner = mock.Mock(running=False, stopping=False)
+        runner.start.return_value = None
+        res = live.run_task(runner, "reply to that one", {})
+        self.assertTrue(res["ok"])
+        runner.start.assert_called_once_with("reply to that one", {})
 
     def test_task_end_note_carries_the_answer_for_later_follow_ups(self):
         ev = {"type": "task_end", "task": "List my unread emails", "spoken": "You have 3 unread emails.",
@@ -64,10 +60,30 @@ class FollowUpTests(unittest.TestCase):
         self.assertIn("Priya Shah: Dinner on Friday", n["text"])
         self.assertIn("the rest is on screen", n["text"])
 
-    def test_instructions_require_self_contained_tasks(self):
+    def test_instructions_say_the_engine_remembers(self):
         cfg = live.session_config()
-        self.assertIn("no memory", cfg["instructions"].lower())
-        self.assertIn("no memory", live.TOOLS[0]["description"])
+        self.assertIn("engine remembers", cfg["instructions"])
+        self.assertIn("remembers", live.TOOLS[0]["description"])
+        self.assertNotIn("Before this call", cfg["instructions"])
+
+    def test_the_call_starts_with_the_engines_conversation(self):
+        """Tasks done before the call, on the Mac or the phone, are in the voice model's instructions."""
+        from saarthi.conversation import Turn
+        bus = EventBus()
+        runner = Runner(bus, lambda t, o: o, lambda t, a, io: {}, io_factory=lambda auto: RemoteIO(bus, auto),
+                        narrate=False)
+        runner.conversation.add(Turn(said="read my first 3 unread emails", route="planner", outcome="finished",
+                                     answer="- **Priya Shah**: Dinner on Friday", via="phone"))
+        hub = live.LiveHub(bus, runner, Path(tempfile.mkdtemp()), watch=False)
+        cfg = hub.start("mac")["session"]
+        self.assertIn("Before this call", cfg["instructions"])
+        self.assertIn("Priya Shah", cfg["instructions"])
+        hub.end()
+
+    def test_clearing_the_conversation_tells_the_voice_model(self):
+        self.assertIn("cleared", live.note_for({"type": "conversation", "reason": "button", "turns": []})["text"])
+        self.assertIsNone(live.note_for({"type": "conversation", "reason": "turn", "turns": []}))
+        self.assertIn("exit full screen", live.note_for({"type": "resolved", "text": "exit full screen"})["text"])
 
 
 class BridgeToolTests(unittest.TestCase):
@@ -361,8 +377,8 @@ class PhoneTests(unittest.TestCase):
         self.assertTrue(end["ok"])
 
     def test_tool_calls_on_the_phone(self):
-        _, res = self.post("/api/task", {"task": "reply to that one", "via": "live"})
-        self.assertIn("no memory", res["error"])
+        _, res = self.post("/api/task", {"task": "  ", "via": "live"})
+        self.assertIn("empty", res["error"])
         _, res = self.post("/api/task", {"task": "email Rahul the GST invoice", "via": "live"})
         self.assertEqual(res, {"ok": True, "started": True})
         pending = None

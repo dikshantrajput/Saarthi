@@ -222,6 +222,8 @@ def _offer_answer(runner, text: str, yes: bool) -> dict:
     if offer is None:
         return _r("ignored", text, "There's no question to answer.")
     runner.offer = None  # answered: a second "yes" does nothing
+    if getattr(runner, "conversation", None) is not None:
+        runner.conversation.drop_offer()
     if not yes:
         return _r("ignored", text, "Okay, not that.", "Okay.")
     if not offer.get("task"):  # "What's next?": a yes says nothing about what

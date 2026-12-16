@@ -16,6 +16,10 @@ Defenses:
   own instructions and tools (saarthi/live.py); the real API key never leaves the Mac. The phone
   talks to OpenAI over WebRTC and sends the model's tool calls back here: /api/task ("via":
   "live"), /api/stop, /api/answer ("via": "voice", so risky steps are refused) and /api/state.
+- Conversation and memory: /api/state carries the short-term conversation (the same one the Mac
+  uses) and the remembered facts. POST /api/conversation {"clear": true} starts a new
+  conversation; POST /api/memory {"op": "list" | "add" | "edit" | "remove" | "clear", "text", "id"}
+  edits the facts (bridge.memory_command).
 """
 
 from __future__ import annotations
@@ -263,7 +267,9 @@ class Handler(BaseHTTPRequestHandler):
                 "live": {"available": self.app.mint is not None or bool(os.environ.get("OPENAI_API_KEY")),
                          "call": self.app.live.call["id"] if self.app.live.call else None,
                          "owner": self.app.live.call["owner"].split(":")[0] if self.app.live.call else None,
-                         "status": live.status(r), **self.app.live.totals()}}
+                         "status": live.status(r), **self.app.live.totals()},
+                "conversation": r.conversation.public(),
+                "memory": r.memory.facts() if r.memory is not None else None}
 
     def _events(self, since: int) -> None:
         """Server-sent events: the phone's EventSource reconnects by itself with Last-Event-ID."""
@@ -340,6 +346,17 @@ class Handler(BaseHTTPRequestHandler):
             res = live.stop_task(self.app.runner)
             self.app.audit("stop", ok=res["ok"], via=body.get("via"), **who)
             self._json(200, res if body.get("via") == "live" else {"ok": res["ok"]})
+        elif path == "/api/conversation":
+            if body.get("clear"):
+                self.app.runner.clear_conversation("phone")
+                self.app.audit("conversation_clear", **who)
+            self._json(200, {"ok": True, "turns": self.app.runner.conversation.public()})
+        elif path == "/api/memory":
+            from saarthi.bridge import memory_command
+            res = memory_command(self.app.runner.memory, body)
+            if body.get("op") not in (None, "list"):
+                self.app.audit("memory", op=str(body.get("op"))[:10], ok=(res.get("result") or {}).get("ok"), **who)
+            self._json(200, res)
         elif path == "/api/narrator":
             n = self.app.runner.narrator
             self._json(200, n.command(body) if n else {"ok": False, "error": "no narrator"})
@@ -581,9 +598,11 @@ def main(argv: list[str] | None = None) -> None:
     bus = EventBus()
     runs_dir = Path(os.environ.get("SAARTHI_RUNS", "runs"))
     notify = system.make_notifier(args.ntfy_url, f"https://{name}/" if ts else None, args.ntfy_details)
+    from saarthi.memory import Memory
     runner = Runner(bus, make_task_args, run_task,
                     io_factory=lambda auto: RemoteIO(bus, auto, args.approval_timeout, notify=notify),
-                    keep_awake=system.display_awake, max_per_hour=args.max_per_hour, quick=quick_route)
+                    keep_awake=system.display_awake, max_per_hour=args.max_per_hour, quick=quick_route,
+                    memory=Memory())
     try:
         remote = Remote(runner, bus, auth, runs_dir, bind_host=bind_host, port=args.port, ts=ts, ts_name=name,
                         allow_users=set(args.allow_user), live_view=not args.no_live_view,

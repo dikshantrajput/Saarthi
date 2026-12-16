@@ -267,14 +267,14 @@ class StdoutStaysCleanTests(unittest.TestCase):
             "    print('python noise'); os.system('echo child noise')\n"
             "    orig(self, lines)\n"
             "bridge.Bridge.serve = serve\n"
-            "bridge.Bridge.__init__.__defaults__ = (None, bridge.make_bridge_args, None, bridge.permissions, None)\n"
+            "bridge.Bridge.__init__.__defaults__ = (None, bridge.make_bridge_args, None, bridge.permissions, None, None)\n"
             "from saarthi.cli import main; main(['bridge'])\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             p = subprocess.run([sys.executable, "-c", code], input='{"cmd":"ping"}\n', capture_output=True,
                                text=True, timeout=60, cwd=tmp,
                                env={**os.environ, "PYTHONPATH": str(ROOT), "SAARTHI_OVERLAY": "0",
-                                    "SAARTHI_RUNS": tmp})
+                                    "SAARTHI_RUNS": tmp, "SAARTHI_CONFIG_DIR": tmp})
         self.assertEqual(p.returncode, 0, p.stderr)
         types = [json.loads(line)["type"] for line in p.stdout.splitlines()]
         self.assertEqual(types, ["ready", "pong"])

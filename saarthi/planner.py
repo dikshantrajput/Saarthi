@@ -121,11 +121,43 @@ def _out(call_id: str, text: str) -> dict:
     return {"type": "function_call_output", "call_id": call_id, "output": text}
 
 
-def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None) -> tuple[str, str, dict]:
+FACT_TOOLS = {"open_app": "app", "open_url": "url", "press": "pressed", "fill": "filled", "press_menu": "menu",
+              "find_files": "files"}
+
+
+def _fact(name: str, a: dict, ax, out: str) -> str:
+    """One short thing the task touched, for the conversation (memory only, never the log):
+    an app, a URL, the label of what it pressed or filled. Never page text or email bodies."""
+    kind = FACT_TOOLS.get(name)
+    if kind == "app":
+        return f"app {a.get('name') or a.get('app') or ''}".strip()
+    if kind == "url":
+        return f"opened {str(a.get('url') or '')[:100]}"
+    if kind in ("pressed", "filled"):
+        label = ax.label_of(int(a.get("id", -1))) if ax is not None else ""
+        app = getattr(ax, "cache_app", "") or ""
+        what = f"{kind} '{label}'" + (f" in {app}" if app else "")
+        if kind == "filled" and a.get("text"):
+            what += f" with '{str(a['text'])[:60]}'"
+        return what if label else ""
+    if kind == "menu":
+        path = a.get("path") or a.get("menu") or ""
+        return f"menu {' > '.join(path) if isinstance(path, list) else path} in {a.get('app') or ''}".strip()
+    if kind == "files":
+        first = [ln.strip() for ln in (out or "").splitlines() if ln.strip()][:3]
+        return ("files: " + ", ".join(first))[:120] if first else ""
+    return ""
+
+
+def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None,
+                context: str = "") -> tuple[str, str, dict]:
     """Returns (outcome, final_text, stats).
     outcome: finished | escalate | max_steps | rejected
     stats["steps"]: executed steps, in the form recipes.py replays.
-    stats["answer"]: what the task asked for (markdown), when it asked for information."""
+    stats["answer"]: what the task asked for (markdown), when it asked for information.
+    context: the conversation so far and remembered facts (conversation.py, memory.py), sent
+    before the task. stats["resolved"]: the task in full words when it leaned on that.
+    stats["facts"]: a few things the task touched, for the conversation (not logged)."""
     if client is None:
         from openai import OpenAI
         client = OpenAI(timeout=API_TIMEOUT, max_retries=API_RETRIES)
@@ -138,12 +170,13 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
     io = io or ConsoleIO(args.auto)
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
                        answer="", followup="", followup_task=None, warnings=[], tells=0, tell_only_turns=0,
-                       looks=0, clicks_at=0, per_call_input=[])
+                       looks=0, clicks_at=0, per_call_input=[], resolved="", facts=[])
 
     last_ui = ui_context(ax)
-    context = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
-    history: list = [{"role": "user", "content": task}, {"role": "user", "content": context}]
-    kinds: dict[int, str] = {1: "ui"}
+    ui_note = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
+    history: list = ([{"role": "user", "content": context}] if context else []) + [
+        {"role": "user", "content": task}, {"role": "user", "content": ui_note}]
+    kinds: dict[int, str] = {len(history) - 1: "ui"}
     turn_start = 0
     final = ""
     place = ax.frontmost()   # the app or site being worked in: a step elsewhere starts a new phase
@@ -206,6 +239,9 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
                 answer = (a.get("answer") or "").strip() if isinstance(a.get("answer"), str) else ""
                 stats["answer"] = answer[:8000]
                 stats["followup"], stats["followup_task"] = clean_followup(a.get("followup"), a.get("followup_task"))
+                resolved = a.get("resolved_task")
+                if isinstance(resolved, str) and resolved.strip() and context:
+                    stats["resolved"] = " ".join(resolved.split())[:300]
                 outputs.append(_out(c.call_id, "ok"))
                 stop = ("finished", final)
                 io.say(f"    done: {final}")
@@ -291,6 +327,10 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
             stats["action_secs"] += secs
             if ok and c.name in RECORDED:
                 stats["steps"].append(dict(tool=c.name, args=a, **({"target": target} if target else {})))
+            if ok and c.name in FACT_TOOLS:
+                f = _fact(c.name, a, ax, out)
+                if f and f not in stats["facts"]:
+                    stats["facts"].append(f)
             log.action(route="planner", step=step, action=c.name, input=a, ok=ok, output=out[:300],
                        secs=round(secs, 3))
             if c.name in KIND and ok:
