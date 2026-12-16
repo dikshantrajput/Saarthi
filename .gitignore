@@ -9,3 +9,6 @@ dist/
 !.env.example
 # per-machine run logs, screenshots and saved recipes
 runs/
+
+# menu-bar app build output
+macapp/.build/

@@ -1,0 +1,121 @@
+import AppKit
+import ApplicationServices
+import Carbon
+import CoreGraphics
+import CoreImage
+import ServiceManagement
+
+/// Accessibility and Screen Recording, checked for this app. The engine is a child process, so
+/// macOS credits its clicks and screenshots to this app: granting them here is all it needs.
+enum Permissions {
+    static var accessibility: Bool { AXIsProcessTrusted() }
+    static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
+
+    static let accessibilityPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    static let screenPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+
+    /// Adds Macpilot to the Accessibility list (and shows macOS's prompt), then opens the pane.
+    static func requestAccessibility() {
+        let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+        open(accessibilityPane)
+    }
+
+    /// Adds Macpilot to the Screen Recording list (macOS asks once), then opens the pane.
+    static func requestScreenRecording() {
+        _ = CGRequestScreenCaptureAccess()
+        open(screenPane)
+    }
+
+    static func open(_ url: String) {
+        if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+    }
+}
+
+/// A system-wide shortcut through Carbon's RegisterEventHotKey, which needs no permission.
+final class HotKey {
+    private var ref: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+    private static var action: (() -> Void)?
+
+    init(action: @escaping () -> Void) {
+        HotKey.action = action
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { HotKey.action?() }
+            return noErr
+        }, 1, &spec, nil, &handlerRef)
+    }
+
+    /// Returns false when macOS refuses it (another app has that shortcut).
+    @discardableResult
+    func register(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        unregister()
+        let id = EventHotKeyID(signature: OSType(0x4D50_4C54), id: 1)  // 'MPLT'
+        return RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr
+    }
+
+    func unregister() {
+        if let r = ref { UnregisterEventHotKey(r) }
+        ref = nil
+    }
+
+    static func carbonModifiers(_ f: NSEvent.ModifierFlags) -> UInt32 {
+        var m: UInt32 = 0
+        if f.contains(.command) { m |= UInt32(cmdKey) }
+        if f.contains(.option) { m |= UInt32(optionKey) }
+        if f.contains(.control) { m |= UInt32(controlKey) }
+        if f.contains(.shift) { m |= UInt32(shiftKey) }
+        return m
+    }
+
+    static func label(_ f: NSEvent.ModifierFlags, keyCode: UInt16, chars: String?) -> String {
+        var s = ""
+        if f.contains(.control) { s += "⌃" }
+        if f.contains(.option) { s += "⌥" }
+        if f.contains(.shift) { s += "⇧" }
+        if f.contains(.command) { s += "⌘" }
+        let names: [UInt16: String] = [49: "Space", 36: "Return", 48: "Tab", 53: "Esc", 51: "Delete",
+                                       122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+                                       98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+                                       123: "←", 124: "→", 125: "↓", 126: "↑"]
+        return s + (names[keyCode] ?? (chars ?? "?").uppercased())
+    }
+}
+
+enum LoginItem {
+    static var enabled: Bool { SMAppService.mainApp.status == .enabled }
+
+    static var statusText: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: return "Macpilot opens when you log in."
+        case .requiresApproval: return "Waiting for approval in System Settings > General > Login Items."
+        case .notFound: return "macOS can't find this copy of Macpilot. Move it to Applications and try again."
+        default: return "Off."
+        }
+    }
+
+    /// Returns nil on success, or a plain-words error.
+    static func set(_ on: Bool) -> String? {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            return nil
+        } catch {
+            return "Couldn't change the login item: \(error.localizedDescription)"
+        }
+    }
+}
+
+enum QR {
+    static func image(_ text: String, size: CGFloat = 180) -> NSImage? {
+        guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        f.setValue(Data(text.utf8), forKey: "inputMessage")
+        f.setValue("M", forKey: "inputCorrectionLevel")
+        guard let out = f.outputImage else { return nil }
+        let scaled = out.transformed(by: CGAffineTransform(scaleX: size / out.extent.width, y: size / out.extent.height))
+        let rep = NSCIImageRep(ciImage: scaled)
+        let img = NSImage(size: rep.size)
+        img.addRepresentation(rep)
+        return img
+    }
+}

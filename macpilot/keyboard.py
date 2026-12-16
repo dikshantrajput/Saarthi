@@ -88,6 +88,10 @@ def require_accessibility() -> None:
     """macOS silently drops synthetic clicks/keys unless the app running Python
     (Terminal, iTerm, VS Code...) has Accessibility permission. Fail loudly instead."""
     if not accessibility_trusted():
+        from macpilot.errors import in_app
+        if in_app():
+            sys.exit("Accessibility permission is missing for Macpilot, so clicks and keys would be ignored. "
+                     "Open Macpilot's setup screen (menu-bar icon) and turn it on.")
         sys.exit(
             "Accessibility permission is missing, so mouse/keyboard input would be ignored.\n"
             "System Settings -> Privacy & Security -> Accessibility: turn on the app you run this from\n"

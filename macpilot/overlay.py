@@ -6,6 +6,7 @@ Visual overlay for the agents: a transparent, click-through window over the main
   - a status pill at the top showing the current action
 
 It is excluded from screen capture (sharingType = none) so the model's screenshots stay clean.
+MACPILOT_OVERLAY_RECORDABLE=1 (the app's recording mode) leaves it capturable, for screen recordings.
 Started automatically by overlay_client.py; listens on UDP 127.0.0.1:47821 for JSON messages.
 Quits after 10 idle minutes. Run by hand to try it:  python -m macpilot.overlay   then   python -m macpilot.overlay_client
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import socket
 import threading
 import time
@@ -203,7 +205,8 @@ def main() -> None:
     win.setHasShadow_(False)
     win.setLevel_(NSScreenSaverWindowLevel)
     win.setCollectionBehavior_((1 << 0) | (1 << 4) | (1 << 8))  # all spaces, stationary, fullscreen aux
-    win.setSharingType_(0)  # NSWindowSharingNone: keep it out of screenshots
+    if os.environ.get("MACPILOT_OVERLAY_RECORDABLE") != "1":  # recording mode: let screen recordings see it
+        win.setSharingType_(0)  # NSWindowSharingNone: keep it out of screenshots
     view = OverlayView.alloc().initWithFrame_(NSMakeRect(0, 0, frame.size.width, frame.size.height))
     win.setContentView_(view)
     win.orderFrontRegardless()

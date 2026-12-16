@@ -187,9 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             if not self.app.live_view:
                 self._json(403, {"error": "live view is turned off (--no-live-view)"})
                 return
-            from macpilot.errors import SCREEN_PERMISSION_HELP, screen_recording_allowed
+            from macpilot.errors import screen_permission_help, screen_recording_allowed
             if not screen_recording_allowed():
-                self._json(403, {"error": SCREEN_PERMISSION_HELP})
+                self._json(403, {"error": screen_permission_help()})
                 return
             try:
                 self._send(200, self.app.screenshot(), "image/jpeg")
@@ -334,6 +334,78 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+class RemoteError(Exception):
+    """Why the remote can't start, in one plain sentence (the terminal exits with it; the app shows it)."""
+
+
+def resolve_network(lan: bool, tailscale: bool, allow_users) -> tuple[str, str | None, str | None]:
+    """Where to listen: (bind_host, tailscale binary, tailscale hostname). Raises RemoteError."""
+    if lan and tailscale:
+        raise RemoteError("Choose one: --lan (plain HTTP on your Wi-Fi) or --tailscale (HTTPS, recommended).")
+    if lan and allow_users:
+        raise RemoteError("--allow-user needs --tailscale: on the LAN anyone could fake the Tailscale login header.")
+    bind_host = "127.0.0.1"
+    if lan:
+        bind_host = system.lan_ip()
+        if not bind_host:
+            raise RemoteError("Couldn't find this Mac's Wi-Fi/Ethernet address. Is it connected to a network?")
+    ts = name = None
+    if tailscale:
+        ts = system.tailscale_bin()
+        if not ts:
+            raise RemoteError("Tailscale isn't installed. Install it (App Store or tailscale.com/download) on this "
+                              "Mac and your phone, sign in to the same account on both, then try again.")
+        name = system.tailscale_hostname(ts)
+        if not name:
+            raise RemoteError("Tailscale is installed but not connected. Open Tailscale and sign in, then retry.")
+    return bind_host, ts, name
+
+
+class Remote:
+    """A running phone remote: the HTTP server, `tailscale serve` and keep-awake. Used by
+    `macpilot serve` and by the menu-bar app's bridge, which shares its Runner with it."""
+
+    def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, *, bind_host: str, port: int,
+                 ts: str | None, ts_name: str | None, allow_users: set[str], live_view: bool,
+                 default_auto: bool, lan: bool):
+        self.auth, self.ts, self.lan = auth, ts, lan
+        app = App(runner, bus, auth, runs_dir, allow_users, live_view, default_auto, lan=lan)
+        try:
+            self.srv = make_server(app, bind_host, port)
+        except OSError as e:
+            raise RemoteError(f"Can't listen on port {port} ({e.strerror or e}). Is `macpilot serve` already "
+                              "running? Stop it, or set another port with MACPILOT_PORT.") from e
+        self.public = f"http://{bind_host}:{self.srv.server_address[1]}"
+        if ts:
+            ok, msg = system.tailscale_serve(ts, self.srv.server_address[1])
+            if not ok:
+                self.srv.server_close()
+                raise RemoteError(f"`tailscale serve` failed: {msg}\nIf HTTPS isn't enabled for your tailnet, "
+                                  "turn on MagicDNS and HTTPS certificates in the Tailscale admin console "
+                                  "(DNS page), then retry.")
+            self.public = f"https://{ts_name}"
+        self.awake = system.keep_system_awake()
+        self._thread: threading.Thread | None = None
+
+    def pairing_url(self) -> str:
+        return f"{self.public}/pair?code={self.auth.new_pairing_code()}"
+
+    def start_background(self) -> None:
+        self._thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        if self._thread is not None:  # serve_forever runs in our thread: ask it to finish
+            self.srv.shutdown()
+            self._thread = None
+        self.srv.server_close()
+        if self.ts:
+            system.tailscale_unserve(self.ts)
+        if self.awake:
+            self.awake.terminate()
+            self.awake = None
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     auth = Auth()
@@ -347,54 +419,30 @@ def main(argv: list[str] | None = None) -> None:
         print("WARNING: Accessibility permission is missing for this terminal app, so clicks and keys\n"
               "won't work. System Settings > Privacy & Security > Accessibility.\n")
 
-    if args.lan and args.tailscale:
-        sys.exit("Choose one: --lan (plain HTTP on your Wi-Fi) or --tailscale (HTTPS, recommended).")
-    if args.lan and args.allow_user:
-        sys.exit("--allow-user needs --tailscale: on the LAN anyone could fake the Tailscale login header.")
-    bind_host = "127.0.0.1"
-    if args.lan:
-        bind_host = system.lan_ip()
-        if not bind_host:
-            sys.exit("Couldn't find this Mac's Wi-Fi/Ethernet address. Is it connected to a network?")
-    public = f"http://{bind_host}:{args.port}"
-    ts = None
-    if args.tailscale:
-        ts = system.tailscale_bin()
-        if not ts:
-            sys.exit("Tailscale isn't installed. Install it (App Store or tailscale.com/download) on this Mac\n"
-                     "and your phone, sign in to the same account on both, then run this again.")
-        name = system.tailscale_hostname(ts)
-        if not name:
-            sys.exit("Tailscale is installed but not connected. Open Tailscale and sign in, then retry.")
+    try:
+        bind_host, ts, name = resolve_network(args.lan, args.tailscale, args.allow_user)
+    except RemoteError as e:
+        sys.exit(str(e))
 
     bus = EventBus()
     runs_dir = Path(os.environ.get("MACPILOT_RUNS", "runs"))
-    click_url = None
-    if ts:
-        click_url = f"https://{name}/"
-    notify = system.make_notifier(args.ntfy_url, click_url, args.ntfy_details)
+    notify = system.make_notifier(args.ntfy_url, f"https://{name}/" if ts else None, args.ntfy_details)
     runner = Runner(bus, make_task_args, run_task,
                     io_factory=lambda auto: RemoteIO(bus, auto, args.approval_timeout, notify=notify),
                     keep_awake=system.display_awake, max_per_hour=args.max_per_hour)
-    app = App(runner, bus, auth, runs_dir, set(args.allow_user), not args.no_live_view, args.auto, lan=args.lan)
-    srv = make_server(app, bind_host, args.port)
-
-    if ts:
-        ok, msg = system.tailscale_serve(ts, args.port)
-        if not ok:
-            srv.server_close()
-            sys.exit(f"`tailscale serve` failed: {msg}\nIf HTTPS isn't enabled for your tailnet, turn on "
-                     "MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page), then retry.")
-        public = f"https://{name}"
-
-    awake = system.keep_system_awake()
+    try:
+        remote = Remote(runner, bus, auth, runs_dir, bind_host=bind_host, port=args.port, ts=ts, ts_name=name,
+                        allow_users=set(args.allow_user), live_view=not args.no_live_view,
+                        default_auto=args.auto, lan=args.lan)
+    except RemoteError as e:
+        sys.exit(str(e))
 
     def show_pairing() -> None:
-        url = f"{public}/pair?code={auth.new_pairing_code()}"
+        url = remote.pairing_url()
         print(f"\nPair your phone (link works once, for 10 minutes):\n  {url}")
         system.print_qr(url)
 
-    print(f"macpilot remote on {public}   ({len(auth.sessions)} paired device(s))")
+    print(f"macpilot remote on {remote.public}   ({len(auth.sessions)} paired device(s))")
     if args.lan:
         print("\n*** LAN TEST MODE: plain HTTP. Anyone on this Wi-Fi can read what the phone sends and\n"
               "*** receives, including the login cookie. Use it at home only; LAN logins expire in 12 hours.\n"
@@ -411,13 +459,9 @@ def main(argv: list[str] | None = None) -> None:
     threading.Thread(target=stdin_loop, daemon=True).start()
 
     try:
-        srv.serve_forever()
+        remote.srv.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down.")
     finally:
         runner.stop()
-        srv.server_close()
-        if ts:
-            system.tailscale_unserve(ts)
-        if awake:
-            awake.terminate()
+        remote.close()

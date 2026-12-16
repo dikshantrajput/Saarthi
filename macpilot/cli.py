@@ -17,6 +17,7 @@ Examples:
   macpilot --screen-only "draw a cat in excalidraw"
   macpilot --forget "draft an email to sam@example.com about friday"
   macpilot serve                                  # control this Mac from your phone (see README)
+  macpilot bridge                                 # engine for the menu-bar app (JSON lines; see bridge.py)
 """
 
 from __future__ import annotations
@@ -81,8 +82,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
-    load_env()  # before the parser: its defaults come from the environment
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["bridge"]:  # the menu-bar app's engine; its settings come from the app, not .env
+        from macpilot.bridge import main as bridge
+        bridge(argv[1:])
+        return
+    load_env()  # before the parser: its defaults come from the environment
     if argv[:1] == ["serve"]:
         from macpilot.remote.server import main as serve
         serve(argv[1:])

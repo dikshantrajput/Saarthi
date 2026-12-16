@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Build dist/Macpilot.app and dist/Macpilot.dmg from a clean checkout.
+#
+#   scripts/build_app.sh                      sign with "macpilot-dev" if it exists, else ad hoc
+#   scripts/build_app.sh --identity NAME      sign with another keychain identity
+#   scripts/build_app.sh --adhoc              force ad-hoc signing
+#   scripts/build_app.sh --skip-dmg           only the .app
+#
+# Later, for public distribution (TODO, untested: needs a paid Apple Developer account):
+#   scripts/build_app.sh --developer-id "Developer ID Application: Your Name (TEAMID)" \
+#                        --notarize PROFILE
+# where PROFILE was saved once with:
+#   xcrun notarytool store-credentials PROFILE --apple-id you@example.com --team-id TEAMID
+#
+# Needs: Apple Silicon, Xcode or the Command Line Tools (swift), curl, and internet access the
+# first time (CPython download, PyPI). See docs/mac-app.md.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD="$ROOT/build/app"
+DIST="$ROOT/dist"
+APP="$DIST/Macpilot.app"
+BUNDLE_ID="dev.macpilot.app"
+DEV_IDENTITY_NAME="macpilot-dev"
+
+# Pinned relocatable CPython (https://github.com/astral-sh/python-build-standalone).
+PY_RELEASE="20261215"
+PY_VERSION="3.12.16"
+PY_ASSET="cpython-${PY_VERSION}+${PY_RELEASE}-aarch64-apple-darwin-install_only_stripped.tar.gz"
+PY_SHA256="608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255"
+PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_RELEASE}/${PY_ASSET}"
+
+IDENTITY=""
+DEVELOPER_ID=""
+NOTARY_PROFILE=""
+FORCE_ADHOC=0
+SKIP_DMG=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --identity) IDENTITY="$2"; shift 2 ;;
+    --adhoc) FORCE_ADHOC=1; shift ;;
+    --developer-id) DEVELOPER_ID="$2"; shift 2 ;;
+    --notarize) NOTARY_PROFILE="$2"; shift 2 ;;
+    --skip-dmg) SKIP_DMG=1; shift ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
+  esac
+done
+
+step() { printf '\n==> %s\n' "$*"; }
+die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+[[ "$(uname -s)" == "Darwin" ]] || die "This builds a macOS app; run it on a Mac."
+[[ "$(uname -m)" == "arm64" ]] || die "Only Apple Silicon is supported for now (the bundled Python is arm64)."
+command -v swift >/dev/null || die "swift not found. Install Xcode or run: xcode-select --install"
+[[ -z "$NOTARY_PROFILE" || -n "$DEVELOPER_ID" ]] || die "--notarize needs --developer-id"
+
+VERSION="$(sed -n 's/^__version__ *= *"\(.*\)"/\1/p' "$ROOT/macpilot/__init__.py")"
+[[ -n "$VERSION" ]] || die "Couldn't read __version__ from macpilot/__init__.py"
+BUILD_NUMBER="$(date +%Y%m%d%H%M)"
+
+# ---------------------------------------------------------------------------- signing choice
+TIMESTAMP="--timestamp=none"
+if [[ -n "$DEVELOPER_ID" ]]; then
+  IDENTITY="$DEVELOPER_ID"
+  TIMESTAMP="--timestamp"
+  SIGN_KIND="Developer ID"
+elif [[ $FORCE_ADHOC -eq 1 ]]; then
+  IDENTITY="-"
+  SIGN_KIND="ad hoc"
+elif [[ -n "$IDENTITY" ]]; then
+  SIGN_KIND="identity \"$IDENTITY\""
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$DEV_IDENTITY_NAME\""; then
+  IDENTITY="$DEV_IDENTITY_NAME"
+  SIGN_KIND="self-signed \"$DEV_IDENTITY_NAME\""
+elif security find-identity -p codesigning 2>/dev/null | grep -q "\"$DEV_IDENTITY_NAME\""; then
+  # codesign refuses a certificate macOS doesn't trust ("no identity found").
+  die "The \"$DEV_IDENTITY_NAME\" certificate exists but isn't trusted for code signing. In Keychain Access,
+double-click it > Trust > Code Signing: Always Trust (docs/mac-app.md, step 4). Or build with --adhoc."
+else
+  IDENTITY="-"
+  SIGN_KIND="ad hoc"
+fi
+
+# ---------------------------------------------------------------------------- 1. Swift
+step "Building the Swift app (release, arm64)"
+swift build -c release --arch arm64 --package-path "$ROOT/macapp"
+BIN_DIR="$(swift build -c release --arch arm64 --package-path "$ROOT/macapp" --show-bin-path)"
+
+step "Assembling $APP"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN_DIR/Macpilot" "$APP/Contents/MacOS/Macpilot"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleExecutable</key><string>Macpilot</string>
+	<key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>Macpilot</string>
+	<key>CFBundleDisplayName</key><string>Macpilot</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>${VERSION}</string>
+	<key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Macpilot controls apps like Notes, Mail and System Settings with AppleScript to do the tasks you type.</string>
+	<key>NSHumanReadableCopyright</key><string>macpilot ${VERSION}</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$APP/Contents/Info.plist" >/dev/null
+
+# ---------------------------------------------------------------------------- 2. Python
+step "Bundling CPython $PY_VERSION"
+mkdir -p "$BUILD/cache"
+TARBALL="$BUILD/cache/$PY_ASSET"
+if [[ ! -f "$TARBALL" ]] || ! shasum -a 256 "$TARBALL" | grep -q "^$PY_SHA256 "; then
+  rm -f "$TARBALL"
+  curl -fL --retry 3 --progress-bar -o "$TARBALL.part" "$PY_URL"
+  mv "$TARBALL.part" "$TARBALL"
+fi
+echo "$PY_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null || die "Checksum mismatch for $PY_ASSET"
+RES="$APP/Contents/Resources"
+tar -xzf "$TARBALL" -C "$RES"          # creates $RES/python
+PY="$RES/python/bin/python3"
+"$PY" -c 'import sys; assert sys.version_info[:2] == (3, 12)' || die "The bundled Python doesn't run."
+
+step "Installing macpilot and its dependencies into the bundle"
+# Install from a copy, so the checkout gets no build/ or egg-info directories.
+SRC="$BUILD/src"
+rm -rf "$SRC" && mkdir -p "$SRC"
+cp -R "$ROOT/macpilot" "$ROOT/pyproject.toml" "$ROOT/README.md" "$SRC/"
+find "$SRC" -name __pycache__ -type d -prune -exec rm -rf {} +
+PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONNOUSERSITE=1 \
+  "$PY" -I -m pip install --no-cache-dir --no-warn-script-location --quiet "$SRC" >"$BUILD/pip.log" 2>&1 \
+  || { tail -30 "$BUILD/pip.log" >&2; die "pip install failed (full log: build/app/pip.log)."; }
+
+step "Trimming and precompiling"
+PYLIB="$RES/python/lib/python3.12"
+rm -rf "$PYLIB/test" "$PYLIB/idlelib" "$PYLIB/turtledemo" "$PYLIB/ensurepip" \
+       "$PYLIB/tkinter" "$PYLIB"/lib-dynload/_tkinter*.so \
+       "$RES"/python/lib/tcl* "$RES"/python/lib/tk* "$RES"/python/lib/itcl* "$RES"/python/lib/thread* \
+       "$RES/python/share" "$RES/python/include"
+"$PY" -I -m pip uninstall -y --quiet pip >/dev/null 2>&1 || true
+# Console scripts carry this build machine's absolute path in their #! line; the app doesn't use them.
+find "$RES/python/bin" ! -type d ! -name 'python3*' ! -name python -delete
+find "$RES/python/bin" -name 'python3*-config' -delete
+find -L "$RES/python" -type l -delete   # links left pointing at removed files break strict signing
+find "$RES/python" -name __pycache__ -type d -prune -exec rm -rf {} +
+# unchecked-hash: the .pyc files stay valid whatever happens to file dates when the app is copied.
+"$PY" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$RES/python/lib" >/dev/null 2>&1
+
+step "Checking the bundled engine imports"
+"$PY" -I -B -c 'import macpilot.bridge, macpilot.pipeline, macpilot.overlay_client, macpilot.remote.server, openai, mss, pyautogui, AppKit, Quartz, ApplicationServices; print("imports ok")'
+
+# ---------------------------------------------------------------------------- 3. sign
+step "Signing ($SIGN_KIND)"
+# Inside out: every Mach-O file in the bundled Python, then the app. (codesign --deep doesn't
+# reach code under Contents/Resources, and can't give the Python binary its own entitlements.)
+SIGN=(codesign --force --options runtime $TIMESTAMP -s "$IDENTITY")
+EXES=()
+while IFS= read -r -d '' f; do
+  if file -b "$f" | grep -q 'Mach-O'; then
+    if file -b "$f" | grep -q 'executable'; then EXES+=("$f"); else "${SIGN[@]}" "$f" 2>/dev/null; fi
+  fi
+done < <(find "$RES/python" -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0)
+for f in "${EXES[@]}"; do
+  "${SIGN[@]}" --entitlements "$ROOT/macapp/Resources/python.entitlements" "$f"
+done
+"${SIGN[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/macapp/Resources/app.entitlements" "$APP"
+codesign --verify --strict --deep "$APP" || die "Signature check failed."
+
+step "Smoke test: the signed engine starts and answers"
+OUT="$(printf '{"cmd":"ping"}\n{"cmd":"quit"}\n' | env -i HOME="$HOME" MACPILOT_APP=1 MACPILOT_OVERLAY=0 \
+        MACPILOT_RUNS="$BUILD/smoke-runs" "$PY" -I -B -m macpilot bridge 2>"$BUILD/smoke-stderr.txt" || true)"
+echo "$OUT" | grep -q '"type": "ready"' && echo "$OUT" | grep -q '"type": "pong"' \
+  || { cat "$BUILD/smoke-stderr.txt" >&2; die "The bundled engine didn't start."; }
+echo "engine ok"
+
+# ---------------------------------------------------------------------------- 4. dmg
+if [[ $SKIP_DMG -eq 0 ]]; then
+  step "Making dist/Macpilot.dmg"
+  # Staged under the temp folder: macOS 15 blocks apps without "App Management" permission (your
+  # terminal, VS Code) from writing into a signed .app bundle elsewhere in your home folder.
+  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/macpilot-dmg.XXXXXX")"
+  trap 'rm -rf "$STAGE"' EXIT
+  rm -f "$DIST/Macpilot.dmg"
+  ditto "$APP" "$STAGE/Macpilot.app"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -quiet -volname "Macpilot" -srcfolder "$STAGE" -ov -format UDZO "$DIST/Macpilot.dmg"
+  [[ "$IDENTITY" == "-" ]] || codesign --force $TIMESTAMP -s "$IDENTITY" "$DIST/Macpilot.dmg"
+fi
+
+# ---------------------------------------------------------------------------- 5. notarize (later)
+if [[ -n "$NOTARY_PROFILE" ]]; then
+  # TODO(developer-id): untested until there is an Apple Developer account. Notarization needs
+  # Developer ID signing with a secure timestamp (done above) and the hardened runtime (on).
+  step "Notarizing with notarytool (profile $NOTARY_PROFILE)"
+  xcrun notarytool submit "$DIST/Macpilot.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DIST/Macpilot.dmg"
+  xcrun stapler staple "$APP"
+fi
+
+step "Done"
+du -sh "$APP" | awk '{print "  " $2 "  (" $1 ")"}'
+[[ $SKIP_DMG -eq 1 ]] || du -sh "$DIST/Macpilot.dmg" | awk '{print "  " $2 "  (" $1 ")"}'
+if [[ "$IDENTITY" == "-" ]]; then
+  cat <<'WARN'
+
+WARNING: signed ad hoc. macOS ties Accessibility and Screen Recording permission to this exact
+build, so you'll have to grant them again after every rebuild (System Settings > Privacy &
+Security: remove the old Macpilot entry with "-", then add the new one). To keep them across
+rebuilds, create the "macpilot-dev" signing certificate once: see docs/mac-app.md.
+WARN
+fi

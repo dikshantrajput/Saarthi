@@ -53,6 +53,17 @@ Without `--auto`, every action that changes something asks first. Some actions a
 
 Run `macpilot --help` for every option.
 
+### Menu-bar app
+
+`scripts/build_app.sh` builds `dist/Macpilot.app` and `dist/Macpilot.dmg`: a menu-bar app with
+- a hotkey (⌥Space)
+- a live log
+- approval cards
+- a Stop button
+
+It bundles its own Python, so it needs no setup beyond the macOS permissions. Building, signing,
+and opening an unsigned download are covered in [docs/mac-app.md](docs/mac-app.md).
+
 ### Remote control from your phone
 
 `macpilot serve --tailscale` gives your phone a control page, from anywhere, over your private Tailscale network:
@@ -142,7 +153,8 @@ each kind of failure is handled.
 
 ```
 macpilot/
-  cli.py            entry point (`macpilot`, `macpilot serve`)
+  cli.py            entry point (`macpilot`, `macpilot serve`, `macpilot bridge`)
+  bridge.py         `macpilot bridge`: JSON-lines engine for the menu-bar app (BridgeIO)
   pipeline.py       the route chain: rules -> recipes -> planner -> screen
   errors.py         plain-language error messages, timeouts, permission checks
   rules.py          route 1: fixed phrases
@@ -167,7 +179,9 @@ macpilot/
     auth.py         one-time pairing codes and hashed sessions
     system.py       keep-awake, Tailscale, ntfy alerts, screenshots
     static/         the phone page (plain HTML/CSS/JS, no build step)
-docs/               remote.md (phone control), troubleshooting.md (every error)
+macapp/             the menu-bar app (SwiftUI, Swift package; built by scripts/build_app.sh)
+scripts/            build_app.sh: .app + .dmg with bundled Python, signing
+docs/               mac-app.md (menu-bar app), remote.md (phone control), troubleshooting.md (every error)
 tests/              unit tests; no API calls, nothing touches the Mac (remote tests use a local server)
 ```
 

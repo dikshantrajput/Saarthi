@@ -1,0 +1,201 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// A panel that never becomes key, so keystrokes the agent sends can't land in it.
+final class HUDPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Lets the first click on a non-key panel press its buttons.
+final class FirstClickHostingView<V: View>: NSHostingView<V> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    let settings = AppSettings.shared
+    lazy var engine = Engine(settings: settings)
+    let perms = PermissionWatch()
+
+    private var statusItem: NSStatusItem!
+    private let popover = NSPopover()
+    private var hud: HUDPanel?
+    private var settingsWindow: NSWindow?
+    private var setupWindow: NSWindow?
+    private var hotKey: HotKey!
+    private var bag = Set<AnyCancellable>()
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let b = statusItem.button {
+            b.image = icon("cursorarrow.rays")
+            b.target = self
+            b.action = #selector(statusClicked(_:))
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        var actions = AppActions()
+        actions.openSettings = { [weak self] in self?.showSettings() }
+        actions.openSetup = { [weak self] in self?.showSetup() }
+        actions.quit = { NSApp.terminate(nil) }
+        actions.handBackFocus = { [weak self] in self?.handBackFocus() }
+        popover.behavior = .transient
+        popover.animates = false
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(
+            rootView: PopoverView(engine: engine, settings: settings, perms: perms, actions: actions))
+
+        hotKey = HotKey { [weak self] in self?.togglePopover() }
+        registerHotKey()
+
+        engine.onAsk = { [weak self] _ in self?.showPopover() }
+        engine.$running.combineLatest(engine.$pending).receive(on: RunLoop.main)
+            .sink { [weak self] running, pending in self?.updateIndicators(running: running, asking: !pending.isEmpty) }
+            .store(in: &bag)
+
+        // A newly granted permission: start a fresh engine (when idle) so it sees it too.
+        perms.onChange = { [weak self] in self?.engine.restartSoon() }
+        perms.start()
+        engine.start()
+
+        if !settings.onboarded || !Permissions.accessibility {
+            showSetup()
+        }
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        engine.shutdown()
+    }
+
+    // MARK: status item and popover
+
+    private func icon(_ name: String) -> NSImage? {
+        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Macpilot")
+        img?.isTemplate = true
+        return img
+    }
+
+    @objc private func statusClicked(_ sender: NSStatusBarButton) {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Open Macpilot  (\(settings.hotKeyLabel))", action: #selector(openFromMenu), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Settings…", action: #selector(settingsFromMenu), keyEquivalent: ",").target = self
+            menu.addItem(withTitle: "Setup & permissions…", action: #selector(setupFromMenu), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Restart engine", action: #selector(restartFromMenu), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit Macpilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            statusItem.menu = menu
+            sender.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            togglePopover()
+        }
+    }
+
+    @objc private func openFromMenu() { showPopover() }
+    @objc private func settingsFromMenu() { showSettings() }
+    @objc private func setupFromMenu() { showSetup() }
+    @objc private func restartFromMenu() { engine.restart() }
+
+    func togglePopover() {
+        if popover.isShown { popover.performClose(nil) } else { showPopover() }
+    }
+
+    func showPopover() {
+        guard let b = statusItem.button else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if !popover.isShown {
+            popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        }
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    /// Close the popover and give focus back to the app that was in front, so the agent's
+    /// clicks, keys and accessibility snapshot go to that app and not to Macpilot.
+    private func handBackFocus() {
+        popover.performClose(nil)
+        let ownWindowsOpen = [settingsWindow, setupWindow].contains { $0?.isVisible == true }
+        if !ownWindowsOpen { NSApp.hide(nil) }
+    }
+
+    private func updateIndicators(running: Bool, asking: Bool) {
+        statusItem.button?.image = icon(asking ? "exclamationmark.bubble" : (running ? "cursorarrow.click.2" : "cursorarrow.rays"))
+        if running { showHUD() } else { hud?.orderOut(nil) }
+    }
+
+    // MARK: HUD
+
+    private func showHUD() {
+        if hud == nil {
+            let p = HUDPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 58),
+                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .statusBar
+            p.hidesOnDeactivate = false
+            p.canHide = false  // stays when we hide the app to hand focus back
+            p.isMovableByWindowBackground = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            p.contentView = FirstClickHostingView(rootView: HUDView(engine: engine, openPopover: { [weak self] in self?.showPopover() }))
+            hud = p
+        }
+        guard let p = hud else { return }
+        // Keep it out of the model's screenshots, like the overlay, unless recording mode is on.
+        p.sharingType = settings.recordingMode ? .readOnly : .none
+        if !p.isVisible, let screen = NSScreen.main {
+            let f = screen.visibleFrame
+            p.setFrameOrigin(NSPoint(x: f.maxX - 380 - 16, y: f.maxY - 58 - 10))
+        }
+        p.orderFrontRegardless()
+    }
+
+    // MARK: windows
+
+    private func makeWindow<V: View>(_ title: String, _ view: V) -> NSWindow {
+        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+        w.title = title
+        w.styleMask = [.titled, .closable, .miniaturizable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        return w
+    }
+
+    func showSettings() {
+        popover.performClose(nil)
+        if settingsWindow == nil {
+            settingsWindow = makeWindow("Macpilot Settings", SettingsView(
+                settings: settings, engine: engine, reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false }))
+        }
+        bringForward(settingsWindow)
+    }
+
+    func showSetup() {
+        popover.performClose(nil)
+        if setupWindow == nil {
+            setupWindow = makeWindow("Set up Macpilot", OnboardingView(
+                perms: perms, engine: engine,
+                openSettings: { [weak self] in self?.showSettings() },
+                done: { [weak self] in
+                    self?.settings.onboarded = true
+                    self?.setupWindow?.close()
+                    self?.showPopover()
+                }))
+        }
+        bringForward(setupWindow)
+    }
+
+    /// Since macOS 14 an app may be refused activation when it wasn't clicked (launch at login,
+    /// opened from a script), so also order the window to the front regardless.
+    private func bringForward(_ w: NSWindow?) {
+        NSApp.activate(ignoringOtherApps: true)
+        w?.makeKeyAndOrderFront(nil)
+        w?.orderFrontRegardless()
+    }
+
+    @discardableResult
+    private func registerHotKey() -> Bool {
+        hotKey.register(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyMods)
+    }
+}

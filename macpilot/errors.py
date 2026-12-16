@@ -12,6 +12,11 @@ API_TIMEOUT = float(os.environ.get("MACPILOT_API_TIMEOUT", "90"))  # seconds per
 API_RETRIES = 3  # the SDK retries connection errors, 408/409/429 and 5xx with backoff
 
 
+def in_app() -> bool:
+    """True when the engine runs inside the menu-bar app (set by the app for its child process)."""
+    return os.environ.get("MACPILOT_APP") == "1"
+
+
 class FatalError(Exception):
     """An error that retrying or another route won't fix (e.g. a missing permission)."""
 
@@ -37,14 +42,18 @@ def friendly(e: BaseException, model: str | None = None) -> str:
     if isinstance(e, FatalError):
         return str(e)
     if name in ("OpenAIError", "AnthropicError") and ("api_key" in low or "api key" in low or "auth" in low):
+        if in_app() and who == "OpenAI":
+            return "No OpenAI API key found. Add it in Macpilot Settings (menu-bar icon > Settings)."
         return f"No {who} API key found. Put {key} in the .env file in the project folder."
     if name == "AuthenticationError":
-        return f"{who} rejected the API key (401). Check {key} in .env; it may be revoked or mistyped."
+        where = "the key in Macpilot Settings" if in_app() and who == "OpenAI" else f"{key} in .env"
+        return f"{who} rejected the API key (401). Check {where}; it may be revoked or mistyped."
     if name == "PermissionDeniedError":
         return f"{who} says this key can't use that (403). The project may lack access to the model{m}."
     if name == "NotFoundError":
-        return (f"{who} doesn't know the model{m}, or this key can't use it (404). "
-                "Set another model with OPENAI_MODEL in .env or --model.")
+        fix = "Pick another model in Macpilot Settings." if in_app() else \
+            "Set another model with OPENAI_MODEL in .env or --model."
+        return f"{who} doesn't know the model{m}, or this key can't use it (404). {fix}"
     if name == "RateLimitError":
         if "quota" in low or "billing" in low or "credit" in low:
             return f"{who} account is out of credits or over its spending limit. Check billing on the {who} dashboard."
@@ -72,6 +81,15 @@ def screen_recording_allowed() -> bool:
         return bool(Quartz.CGPreflightScreenCaptureAccess())
     except Exception:
         return True  # can't tell (older macOS): don't block
+
+
+APP_SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for Macpilot, so screenshots would show only "
+                              "the wallpaper. System Settings > Privacy & Security > Screen & System Audio Recording: "
+                              "turn on Macpilot, then quit and reopen Macpilot.")
+
+
+def screen_permission_help() -> str:
+    return APP_SCREEN_PERMISSION_HELP if in_app() else SCREEN_PERMISSION_HELP
 
 
 SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for the app running macpilot, so screenshots "

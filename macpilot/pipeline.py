@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 
-from macpilot.errors import SCREEN_PERMISSION_HELP, friendly, screen_recording_allowed
+from macpilot.errors import friendly, screen_permission_help, screen_recording_allowed
 from macpilot.macos import screen_locked
 from macpilot.runlog import RunLog, record
 
@@ -127,7 +127,7 @@ def run_task(task: str, args, io) -> dict:
             from macpilot.screen_openai import run_screen_openai as run_screen
         screen_model = args.claude_model if args.screen == "claude" else args.model
         if not screen_recording_allowed():
-            outcome, text = "error", SCREEN_PERMISSION_HELP
+            outcome, text = "error", screen_permission_help()
             io.say(f"[screen] {text}")
         else:
             try:

@@ -1,0 +1,390 @@
+import AppKit
+import Foundation
+
+struct LogLine: Identifiable {
+    enum Kind { case info, task, done, error }
+    let id = UUID()
+    let text: String
+    let kind: Kind
+}
+
+/// An approval card ("confirm") or a "did it work?" card ("verdict") waiting for the person.
+struct PendingAsk: Identifiable, Equatable {
+    let id: String
+    let kind: String
+    let label: String
+    let risk: String
+}
+
+/// Runs `python -m macpilot bridge` as a child process and speaks its JSON-lines protocol
+/// (see macpilot/bridge.py). Because the engine is our child, macOS credits its Accessibility
+/// and Screen Recording use to this app. Everything here runs on the main thread.
+final class Engine: ObservableObject {
+    enum State: Equatable {
+        case stopped, starting, ready
+        case crashed(String)
+    }
+
+    @Published private(set) var state: State = .stopped
+    @Published private(set) var log: [LogLine] = []
+    @Published private(set) var pending: [PendingAsk] = []
+    @Published private(set) var running = false
+    @Published private(set) var task: String?
+    @Published private(set) var stopRequestedAt: Date?
+    @Published private(set) var enginePermissions: [String: Bool] = [:]
+    @Published private(set) var hasKey = false
+    @Published private(set) var info = ""  // "engine 0.2.0, Python 3.12.16"
+    @Published private(set) var remoteOn = false
+    @Published private(set) var remotePublic: String?
+    @Published private(set) var pairingURL: String?
+    @Published private(set) var remoteError: String?
+    @Published var banner: String?  // last task error, in plain words
+
+    /// Called when a new card arrives, so the app can show the popover.
+    var onAsk: ((PendingAsk) -> Void)?
+    var onTaskEnd: (() -> Void)?
+
+    private let settings: AppSettings
+    private var proc: Process?
+    private var stdinHandle: FileHandle?
+    private var outBuffer = Data()
+    private var errBuffer = Data()
+    private var stderrTail: [String] = []
+    private var expectedExit = false
+    private var restartWhenIdle = false
+    private var startTimer: Timer?
+
+    static var supportDir: URL {
+        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Macpilot", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+
+    static var logFile: URL {
+        let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Logs/Macpilot", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("engine.log")
+    }
+
+    /// The bundled Python. MACPILOT_DEV_PYTHON (e.g. the project's .venv/bin/python) overrides it
+    /// when running the app straight out of `swift build`.
+    static var python: URL? {
+        if let dev = ProcessInfo.processInfo.environment["MACPILOT_DEV_PYTHON"], !dev.isEmpty {
+            return URL(fileURLWithPath: dev)
+        }
+        guard let res = Bundle.main.resourceURL else { return nil }
+        let u = res.appendingPathComponent("python/bin/python3")
+        return FileManager.default.isExecutableFile(atPath: u.path) ? u : nil
+    }
+
+    init(settings: AppSettings) {
+        self.settings = settings
+    }
+
+    // MARK: lifecycle
+
+    func start() {
+        guard proc == nil else { return }
+        guard let python = Self.python else {
+            state = .crashed("The engine is missing from this copy of Macpilot (no bundled Python). Rebuild it with scripts/build_app.sh.")
+            return
+        }
+        let p = Process()
+        p.executableURL = python
+        // -I: ignore PYTHON* variables and user site-packages; -B: never write .pyc into the signed bundle.
+        p.arguments = ["-I", "-B", "-m", "macpilot", "bridge"]
+        p.currentDirectoryURL = Self.supportDir
+        p.environment = environment()
+
+        let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
+        p.standardInput = inPipe
+        p.standardOutput = outPipe
+        p.standardError = errPipe
+        outPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let data = h.availableData
+            DispatchQueue.main.async { self?.received(stdout: data) }
+        }
+        errPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let data = h.availableData
+            DispatchQueue.main.async { self?.received(stderr: data) }
+        }
+        p.terminationHandler = { [weak self] proc in
+            let code = proc.terminationStatus, reason = proc.terminationReason
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            DispatchQueue.main.async { self?.exited(code: code, signal: reason == .uncaughtSignal) }
+        }
+
+        expectedExit = false
+        stderrTail = []
+        outBuffer = Data()
+        errBuffer = Data()
+        state = .starting
+        do {
+            try p.run()
+        } catch {
+            state = .crashed("Couldn't start the engine: \(error.localizedDescription)")
+            return
+        }
+        proc = p
+        stdinHandle = inPipe.fileHandleForWriting
+        appendLog("--- engine started (pid \(p.processIdentifier)) ---")
+        startTimer?.invalidate()
+        startTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            guard let self, self.state == .starting else { return }
+            self.state = .crashed("The engine didn't start within 30 seconds. " + self.lastError())
+            self.kill()
+        }
+    }
+
+    func restart() {
+        guard let p = proc else { start(); return }
+        expectedExit = true
+        restartWhenIdle = false
+        p.terminationHandler = nil
+        p.terminate()
+        DispatchQueue.global().async {
+            p.waitUntilExit()
+            DispatchQueue.main.async {
+                self.proc = nil
+                self.resetRunState()
+                self.state = .stopped
+                self.start()
+            }
+        }
+    }
+
+    /// Apply new settings (key, recording mode) by restarting, but never in the middle of a task.
+    func restartSoon() {
+        if running { restartWhenIdle = true } else { restart() }
+    }
+
+    func shutdown() {
+        guard let p = proc else { return }
+        expectedExit = true
+        send(["cmd": "quit"])
+        try? stdinHandle?.close()  // EOF also stops a running task
+        let deadline = Date().addingTimeInterval(3)
+        while p.isRunning && Date() < deadline { usleep(50_000) }
+        if p.isRunning { p.terminate() }
+    }
+
+    private func kill() {
+        expectedExit = true
+        proc?.terminate()
+    }
+
+    private func environment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for k in ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__"] { env.removeValue(forKey: k) }
+        // Apps opened from Finder get a bare PATH; the planner's shell commands need the usual ones.
+        let path = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin"]
+        env["PATH"] = (path + (env["PATH"]?.split(separator: ":").map(String.init) ?? []))
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ":")
+        env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"  // the overlay is a grandchild without -B
+        env["MACPILOT_APP"] = "1"
+        env["MACPILOT_RUNS"] = Self.supportDir.appendingPathComponent("runs").path
+        env["OPENAI_MODEL"] = settings.model
+        env["MACPILOT_EFFORT"] = settings.effort
+        env["MACPILOT_REVIEW"] = settings.review ? "1" : "0"
+        if settings.recordingMode { env["MACPILOT_OVERLAY_RECORDABLE"] = "1" } else {
+            env.removeValue(forKey: "MACPILOT_OVERLAY_RECORDABLE")
+        }
+        if let key = Keychain.read()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            env["OPENAI_API_KEY"] = key  // the Keychain wins over an inherited variable
+        }
+        return env
+    }
+
+    // MARK: commands
+
+    func send(_ obj: [String: Any]) {
+        guard let h = stdinHandle, proc?.isRunning == true,
+              var data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        data.append(0x0A)
+        do { try h.write(contentsOf: data) } catch { /* the exit handler reports it */ }
+    }
+
+    func run(_ text: String, dryRun: Bool) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        banner = nil
+        if case .crashed = state { restart() }
+        if proc == nil { start() }
+        let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
+                                  "review": settings.review, "model": settings.model, "effort": settings.effort]
+        if state == .ready { send(cmd) } else { queued = cmd }
+    }
+
+    private var queued: [String: Any]?
+
+    func answer(_ ask: PendingAsk, approved: Bool, reason: String = "") {
+        send(["cmd": "answer", "pending": ask.id, "approved": approved, "reason": reason])
+        pending.removeAll { $0.id == ask.id }
+    }
+
+    func verdict(_ ask: PendingAsk, _ v: String) {
+        send(["cmd": "answer", "pending": ask.id, "verdict": v])
+        pending.removeAll { $0.id == ask.id }
+    }
+
+    func stopTask() {
+        guard running else { return }
+        stopRequestedAt = Date()
+        send(["cmd": "stop"])
+    }
+
+    /// For a task that doesn't reach its next step (a long model call): kill the engine and start a new one.
+    func forceStop() {
+        appendLog("Force stop: restarting the engine.", .error)
+        restart()
+    }
+
+    func refreshStatus() { send(["cmd": "status"]) }
+
+    func setRemote(on: Bool) {
+        let users = settings.remoteAllowUser.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init)
+        remoteError = nil
+        send(["cmd": "remote", "on": on, "mode": settings.remoteMode, "allow_users": users])
+    }
+
+    func newPairingLink() { send(["cmd": "pair"]) }
+
+    func clearLog() { log.removeAll() }
+
+    // MARK: events
+
+    private func received(stdout data: Data) {
+        guard !data.isEmpty else { return }
+        outBuffer.append(data)
+        while let nl = outBuffer.firstIndex(of: 0x0A) {
+            let line = outBuffer.subdata(in: outBuffer.startIndex..<nl)
+            outBuffer.removeSubrange(outBuffer.startIndex...nl)
+            if let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
+                handle(obj)
+            } else if let s = String(data: line, encoding: .utf8), !s.isEmpty {
+                appendLog(s)
+            }
+        }
+    }
+
+    private func received(stderr data: Data) {
+        guard !data.isEmpty else { return }
+        if let h = try? FileHandle(forWritingTo: Self.logFile) {
+            h.seekToEndOfFile(); h.write(data); try? h.close()
+        } else {
+            try? data.write(to: Self.logFile)
+        }
+        errBuffer.append(data)
+        while let nl = errBuffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: errBuffer.subdata(in: errBuffer.startIndex..<nl), as: UTF8.self)
+            errBuffer.removeSubrange(errBuffer.startIndex...nl)
+            if !line.trimmingCharacters(in: .whitespaces).isEmpty { stderrTail.append(line) }
+        }
+        if stderrTail.count > 40 { stderrTail.removeFirst(stderrTail.count - 40) }
+    }
+
+    private func handle(_ ev: [String: Any]) {
+        let type = ev["type"] as? String ?? ""
+        switch type {
+        case "ready":
+            startTimer?.invalidate()
+            state = .ready
+            updateStatus(ev)
+            info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
+            if settings.remoteOn { setRemote(on: true) }
+            if let q = queued { queued = nil; send(q) }
+        case "status":
+            updateStatus(ev)
+        case "log":
+            appendLog(ev["text"] as? String ?? "")
+        case "task_start":
+            running = true
+            task = ev["task"] as? String
+            stopRequestedAt = nil
+            let dry = (ev["dry_run"] as? Bool) == true ? "  (dry run)" : ""
+            appendLog("▶ \(task ?? "")\(dry)", .task)
+        case "task_end":
+            running = false
+            stopRequestedAt = nil
+            pending.removeAll()
+            let s = ev["summary"] as? [String: Any] ?? [:]
+            let outcome = s["outcome"] as? String ?? "done"
+            let text = s["final_text"] as? String ?? ""
+            appendLog("■ \(outcome)\(text.isEmpty ? "" : ": \(text)")", outcome == "error" ? .error : .done)
+            if outcome == "error" { banner = text }
+            task = nil
+            onTaskEnd?()
+            if restartWhenIdle { restart() }
+        case "confirm", "verdict":
+            let ask = PendingAsk(id: ev["pending"] as? String ?? "", kind: type,
+                                 label: ev["label"] as? String ?? "", risk: ev["risk"] as? String ?? "")
+            pending.append(ask)
+            onAsk?(ask)
+        case "answered":
+            let id = ev["pending"] as? String ?? ""
+            if let res = ev["result"] as? String, pending.contains(where: { $0.id == id }) {
+                appendLog(res == "timeout" ? "No answer in time, so it was not run." : "Question closed (\(res)).")
+            }
+            pending.removeAll { $0.id == id }  // answered here, on the phone, or timed out
+        case "remote":
+            remoteOn = ev["on"] as? Bool ?? false
+            remotePublic = ev["public"] as? String
+            if let url = ev["pairing_url"] as? String { pairingURL = url }
+            if !remoteOn { pairingURL = nil }
+            if let err = ev["error"] as? String {
+                remoteError = err
+                appendLog("Phone remote: \(err)", .error)
+            }
+        case "error":
+            let text = ev["text"] as? String ?? "unknown error"
+            appendLog(text, .error)
+            if (ev["where"] as? String) == "run" { banner = text }
+        default:
+            break
+        }
+    }
+
+    private func updateStatus(_ ev: [String: Any]) {
+        if let p = ev["permissions"] as? [String: Bool] { enginePermissions = p }
+        hasKey = ev["key"] as? Bool ?? false
+    }
+
+    private func exited(code: Int32, signal: Bool) {
+        startTimer?.invalidate()
+        proc = nil
+        stdinHandle = nil
+        let wasRunning = running
+        resetRunState()
+        if expectedExit {
+            state = .stopped
+            return
+        }
+        let how = signal ? "was killed (signal \(code))" : "stopped unexpectedly (exit code \(code))"
+        state = .crashed("The engine \(how)\(wasRunning ? " during a task" : ""). \(lastError())")
+        appendLog("--- engine \(how) ---", .error)
+    }
+
+    private func resetRunState() {
+        running = false
+        task = nil
+        pending.removeAll()
+        stopRequestedAt = nil
+        remoteOn = false
+        pairingURL = nil
+    }
+
+    private func lastError() -> String {
+        // The most useful line of a traceback is the last one ("ModuleNotFoundError: ...").
+        guard let last = stderrTail.last(where: { !$0.hasPrefix(" ") }) ?? stderrTail.last else { return "" }
+        return "Last message: \(last.prefix(300))"
+    }
+
+    private func appendLog(_ text: String, _ kind: LogLine.Kind = .info) {
+        log.append(LogLine(text: text, kind: kind))
+        if log.count > 1500 { log.removeFirst(log.count - 1500) }
+    }
+}

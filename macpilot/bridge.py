@@ -1,0 +1,238 @@
+"""`macpilot bridge`: the engine behind the menu-bar app.
+
+The app starts this as a child process and talks to it in JSON lines, one object per line.
+
+Commands (app -> stdin):
+  {"cmd": "run", "task": "...", "auto": bool, "dry_run": bool, "review": bool, "model": "...", "effort": "..."}
+  {"cmd": "answer", "pending": "confirm-3", "approved": bool, "reason": "..."}   approval card
+  {"cmd": "answer", "pending": "verdict-4", "verdict": "y" | "n" | "partial"}    "did it work?"
+  {"cmd": "stop"}                                     stop the running task before its next step
+  {"cmd": "remote", "on": bool, "mode": "tailscale" | "lan" | "local", "allow_users": [...]}
+  {"cmd": "pair"}                                     a new one-time pairing link for the phone
+  {"cmd": "status"}                                   permissions, key, running task, remote
+  {"cmd": "quit"}
+
+Events (stdout -> app): every EventBus event (log, confirm, verdict, answered, task_start,
+task_end), plus the bridge's own: ready, status, error, remote, pong. Each has a "type".
+
+Only protocol lines go to stdout: anything else the engine or a library prints goes to stderr,
+which the app keeps for its "engine crashed" report. When stdin closes (the app quit or
+crashed), the running task is stopped and the bridge exits.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sys
+import threading
+from pathlib import Path
+
+from macpilot import __version__
+from macpilot.remote.session import EventBus, RemoteIO, Runner
+
+PROTOCOL = 1
+DESKTOP_APPROVAL_TIMEOUT = 900  # the person is at the Mac; an approval still can't wait forever
+PHONE_APPROVAL_TIMEOUT = 120    # same default as `macpilot serve` while the phone remote is on
+
+
+class BridgeIO(RemoteIO):
+    """The ConsoleIO interface (auto, say, checkpoint, confirm, ask_verdict), answered from the
+    menu-bar app. Same rules as ConsoleIO and RemoteIO: risky actions always ask, even in auto
+    mode; a rejection with no reason, Stop, or no answer in time stops the run."""
+
+    def __init__(self, bus: EventBus, auto: bool, approval_timeout: float = DESKTOP_APPROVAL_TIMEOUT,
+                 notify=None):
+        super().__init__(bus, auto, approval_timeout=approval_timeout, verdict_timeout=approval_timeout,
+                         notify=notify, echo=False)
+
+
+def make_bridge_args(task: str, opts: dict):
+    """The same options the terminal command would get. Defaults come from the environment the
+    app sets (OPENAI_MODEL, MACPILOT_EFFORT, ...); per-task choices from the app win."""
+    from macpilot.cli import build_parser
+    argv = [task]
+    for flag in ("auto", "dry_run", "review"):
+        if opts.get(flag):
+            argv.append("--" + flag.replace("_", "-"))
+    for opt in ("model", "effort"):
+        if opts.get(opt):
+            argv += ["--" + opt, str(opts[opt])]
+    return build_parser().parse_args(argv)
+
+
+def permissions() -> dict:
+    """What this process is allowed to do. The app compares it with its own view: macOS credits
+    a child process's permissions to the app that started it."""
+    from macpilot.errors import screen_recording_allowed
+    from macpilot.keyboard import accessibility_trusted
+    return {"accessibility": accessibility_trusted(), "screen_recording": screen_recording_allowed()}
+
+
+def restart_overlay() -> None:
+    """Ask a running overlay to quit, so the next one starts with this process's settings
+    (recording mode). Never starts one."""
+    from macpilot.overlay_client import PORT
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(b'{"t":"quit"}', ("127.0.0.1", PORT))
+    except OSError:
+        pass
+
+
+class Bridge:
+    def __init__(self, out, run_task=None, make_args=make_bridge_args, runs_dir: Path | None = None,
+                 permissions_fn=permissions):
+        if run_task is None:
+            from macpilot.pipeline import run_task
+        self._out, self._out_lock = out, threading.Lock()
+        self.runs_dir = runs_dir or Path(os.environ.get("MACPILOT_RUNS", "runs"))
+        self.permissions_fn = permissions_fn
+        self.bus = EventBus(keep=2000)
+        self.runner = Runner(self.bus, make_args, run_task, io_factory=self._make_io, max_per_hour=10**6)
+        self.remote = None
+        self._notify = None
+        self._closed = threading.Event()
+        self._pump = threading.Thread(target=self._pump_events, daemon=True)
+
+    # ---- output ----------------------------------------------------------- #
+
+    def emit(self, type: str, **data) -> None:
+        line = json.dumps({"type": type, **data}, ensure_ascii=False)
+        with self._out_lock:
+            try:
+                self._out.write(line + "\n")
+                self._out.flush()
+            except (BrokenPipeError, ValueError, OSError):  # the app is gone
+                self._closed.set()
+
+    def _pump_events(self) -> None:
+        last = self.bus.last_id
+        while not self._closed.is_set():
+            for ev in self.bus.since(last, timeout=0.5):
+                last = ev["id"]
+                self.emit(**ev)
+
+    def _make_io(self, auto: bool) -> BridgeIO:
+        timeout = PHONE_APPROVAL_TIMEOUT if self.remote else DESKTOP_APPROVAL_TIMEOUT
+        return BridgeIO(self.bus, auto, approval_timeout=timeout, notify=self._notify)
+
+    # ---- commands --------------------------------------------------------- #
+
+    def status(self) -> dict:
+        return dict(running=self.runner.running, task=self.runner.task,
+                    key=bool(os.environ.get("OPENAI_API_KEY")), permissions=self.permissions_fn(),
+                    remote=self._remote_state())
+
+    def _remote_state(self) -> dict:
+        if not self.remote:
+            return {"on": False}
+        return {"on": True, "public": self.remote.public, "lan": self.remote.lan}
+
+    def handle(self, msg: dict) -> bool:
+        """Runs one command. Returns False when the bridge should exit."""
+        cmd = msg.get("cmd")
+        if cmd == "run":
+            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort")}
+            err = self.runner.start(str(msg.get("task") or ""), opts)
+            if err:
+                self.emit("error", where="run", text=err)
+        elif cmd == "answer":
+            payload = {k: v for k, v in msg.items() if k not in ("cmd", "pending")}
+            if not self.runner.answer(str(msg.get("pending") or ""), payload):
+                self.emit("error", where="answer", text="That question was already answered or has expired.")
+        elif cmd == "stop":
+            if not self.runner.stop():
+                self.emit("error", where="stop", text="No task is running.")
+        elif cmd == "remote":
+            self.set_remote(bool(msg.get("on")), msg.get("mode") or "tailscale", msg.get("allow_users") or [])
+        elif cmd == "pair":
+            if self.remote:
+                self.emit("remote", **self._remote_state(), pairing_url=self.remote.pairing_url())
+            else:
+                self.emit("error", where="remote", text="The phone remote is off.")
+        elif cmd == "status":
+            self.emit("status", **self.status())
+        elif cmd == "ping":
+            self.emit("pong")
+        elif cmd == "quit":
+            return False
+        else:
+            self.emit("error", where="command", text=f"unknown command {cmd!r}")
+        return True
+
+    def set_remote(self, on: bool, mode: str, allow_users) -> None:
+        from macpilot.remote import server, system
+        if self.remote:
+            self.remote.close()
+            self.remote = None
+            self._notify = None
+            self.runner.keep_awake = None
+        if on:
+            try:
+                bind_host, ts, name = server.resolve_network(mode == "lan", mode == "tailscale", allow_users)
+                port = int(os.environ.get("MACPILOT_PORT", "8765"))
+                self.remote = server.Remote(
+                    self.runner, self.bus, server.Auth(), self.runs_dir, bind_host=bind_host, port=port, ts=ts,
+                    ts_name=name, allow_users=set(allow_users), live_view=True, default_auto=False,
+                    lan=mode == "lan")
+            except server.RemoteError as e:
+                self.emit("remote", on=False, error=str(e))
+                return
+            self.remote.start_background()
+            self._notify = system.make_notifier(os.environ.get("MACPILOT_NTFY_URL"),
+                                                f"https://{name}/" if ts else None, False)
+            self.runner.keep_awake = system.display_awake
+            self.emit("remote", **self._remote_state(), pairing_url=self.remote.pairing_url())
+        else:
+            self.emit("remote", on=False)
+
+    # ---- main loop -------------------------------------------------------- #
+
+    def serve(self, lines) -> None:
+        self._pump.start()
+        self.emit("ready", protocol=PROTOCOL, version=__version__, python=sys.version.split()[0],
+                  pid=os.getpid(), **self.status())
+        try:
+            for raw in lines:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    msg = json.loads(raw)
+                    if not isinstance(msg, dict):
+                        raise ValueError("not an object")
+                except ValueError as e:
+                    self.emit("error", where="command", text=f"bad command line: {e}")
+                    continue
+                try:
+                    if not self.handle(msg):
+                        break
+                except Exception as e:  # a bad command must never take the engine down
+                    from macpilot.errors import friendly
+                    self.emit("error", where=str(msg.get("cmd")), text=friendly(e))
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        self.runner.stop()
+        t = self.runner._thread
+        if t is not None:
+            t.join(timeout=5)  # Stop takes effect at the next step
+        if self.remote:
+            self.remote.close()
+            self.remote = None
+        self._closed.set()
+        if self._pump.is_alive():
+            self._pump.join(timeout=1)
+
+
+def main(argv: list[str] | None = None) -> None:
+    # Keep stdout for protocol lines only: point fd 1 (and anything that inherits it) at stderr.
+    out = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1, encoding="utf-8")
+    sys.stdout.flush()
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    restart_overlay()
+    Bridge(out).serve(sys.stdin)
+    out.close()
