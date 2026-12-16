@@ -83,6 +83,11 @@
         </div>
       </div>
       <div id="result-answer" class="answer"></div>
+      <!-- one useful line after the task; an offer can be accepted with a tap, or "yes" on the mic -->
+      <div id="result-followup" class="followup row space" hidden>
+        <span id="result-followup-text"></span>
+        <button type="button" id="result-followup-yes" hidden>Yes, do it</button>
+      </div>
       <p id="result-fix" class="fix" hidden></p>
       <p id="result-receipt" class="muted"></p>
     </section>
@@ -123,6 +128,13 @@
           <option value="chatty">chatty</option>
           <option value="normal">normal</option>
           <option value="quiet">quiet</option>
+        </select>
+      </label>
+      <label class="toggle">Follow-ups
+        <select id="followups">
+          <option value="on">on</option>
+          <option value="offers">offers only</option>
+          <option value="off">off</option>
         </select>
       </label>
       <span id="version" class="muted"></span>

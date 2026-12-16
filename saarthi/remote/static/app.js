@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = { running: false, prompts: new Map(), live: null, shotUrl: null, es: null, steps: new Map(),
-  result: null, dryRun: false, findings: [], viaVoice: false };
+  result: null, dryRun: false, findings: [], viaVoice: false, offer: null };
 
 async function api(path, body) {
   const opts = body === undefined
@@ -200,7 +200,8 @@ function showResult(ev) {
   const s = ev.summary || {};
   const kind = outcomeOf(s);
   const answer = (s.answer || "").trim();
-  let title = s.final_text || "Done.";
+  // A rule's log label ("set volume to 100") isn't for people: its spoken line is.
+  let title = (s.route === "rules" && ev.spoken) ? ev.spoken : (s.final_text || "Done.");
   if (kind === "failed") title = ev.problem || s.final_text || "That didn't finish.";
   if (kind === "stopped") title = ev.problem || "Stopped.";
   state.result = { ev, answer, title, kind };
@@ -211,6 +212,11 @@ function showResult(ev) {
   $("result-fix").hidden = !(kind === "failed" && ev.fix);
   $("result-fix").textContent = ev.fix ? `Try: ${ev.fix}` : "";
   $("result-receipt").textContent = receipt(s);
+  const f = kind === "finished" ? ev.followup : null;
+  $("result-followup").hidden = !(f && f.text);
+  $("result-followup-text").textContent = f && f.text ? f.text : "";
+  $("result-followup-yes").hidden = !(f && f.task);
+  state.offer = f && f.task ? f.task : null;
   card.hidden = false;
 }
 
@@ -239,13 +245,18 @@ function onTell(ev) {
   }
 }
 
+// The speak rule (same as the Mac's SpeechPolicy): a line that isn't important is the chime and the
+// screen, unless set to speak after every task (or the page is in the background).
 function onSay(ev) {
   if (liveOn() || !(ev.via || "").startsWith("phone")) return;  // the voice model, or the Mac, says it
   if (ev.kind === "ack") chime();
+  const quiet = ev.important === false && voice.mode !== "always" && !document.hidden;
+  if (ev.kind === "final" && quiet) chime();
   if (voice.mode === "never" || !ev.text) return;
-  if (ev.kind === "final" && ev.important === false && voice.mode !== "always" && !document.hidden) return;
+  if ((ev.kind === "final" || ev.kind === "followup") && quiet) return;
   if (ev.kind === "approval" || ev.kind === "final") voice.waiting = null;
-  if (window.speechSynthesis && speechSynthesis.speaking) voice.waiting = ev.text; else speak(ev.text);
+  const text = ev.kind === "followup" ? { text: ev.text, pause: true } : ev.text;
+  if (window.speechSynthesis && speechSynthesis.speaking) voice.waiting = text; else speak(text);
 }
 
 function chime() {
@@ -301,7 +312,10 @@ function onEvent(ev) {
     case "tell": onTell(ev); break;
     case "say": if (fresh(ev)) onSay(ev); break;
     case "say_clear": stopSpeaking(); break;
-    case "talk": $("talk-level").value = ev.level; break;
+    case "talk":
+      $("talk-level").value = ev.level;
+      if (ev.followups) $("followups").value = ev.followups;
+      break;
     case "answered":
       removePrompt(ev.pending);
       if (ev.result === "timeout") log("(no answer in time: treated as no)", "err");
@@ -405,11 +419,19 @@ function pickVoice(text) {
 
 function stopSpeaking() {
   voice.waiting = null;
+  clearTimeout(voice.pause);
+  voice.pause = null;
   if (window.speechSynthesis) speechSynthesis.cancel();
 }
 
 // asked: the Speak button was pressed, which works even when muted.
+// text may be {text, pause}: a follow-up, said after a short pause so it doesn't run into the result.
 function speak(text, asked = false) {
+  if (text && typeof text === "object") {
+    const line = text.text;
+    voice.pause = setTimeout(() => { voice.pause = null; speak(line, asked); }, 600);
+    return;
+  }
   if ((voice.muted && !asked) || !text || !window.speechSynthesis) return;
   if (asked) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -572,6 +594,7 @@ async function start() {
   $("version").textContent = `v${s.version}`;
   $("auto").checked = !!s.default_auto;
   if (s.talk) $("talk-level").value = s.talk;
+  if (s.followups) $("followups").value = s.followups;
   if (!s.live_view) { $("live").disabled = true; $("screen-note").textContent = "Live view is turned off on the Mac."; }
   setMac(s);
   setRunning(s.running);
@@ -629,6 +652,15 @@ $("stop").onclick = async () => {
 $("live").onchange = (e) => setLive(e.target.checked);
 $("clear").onclick = () => { $("log").textContent = ""; clearSteps(); $("steps-empty").hidden = false; };
 $("talk-level").onchange = (e) => api("/api/narrator", { level: e.target.value });
+$("followups").onchange = (e) => api("/api/narrator", { followups: e.target.value });
+// "Yes, do it": the offered task runs like one typed here, with the usual approvals.
+$("result-followup-yes").onclick = () => {
+  if (!state.offer || state.running) return;
+  $("task").value = state.offer;
+  state.offer = null;
+  $("result-followup-yes").hidden = true;
+  $("task-form").requestSubmit();
+};
 $("speak-mode").value = voice.mode;
 $("speak-mode").onchange = (e) => { voice.mode = e.target.value; localStorage.setItem("saarthi-speak", voice.mode); };
 $("result-copy").onclick = async () => {
