@@ -13,7 +13,7 @@ from saarthi.keyboard import Modifiers, parse_combo, press_combo, type_text
 from saarthi.narrator import screen_milestone
 from saarthi.runlog import describe
 from saarthi.safety import RISKY_KEYS
-from saarthi.screen import MEDIA_TYPE, Screen, img_b64
+from saarthi.screen import ALREADY_TYPED, MEDIA_TYPE, Screen, img_b64, skip_retype
 
 # Rough USD per million tokens: input, output, cache read, cache write (5 min)
 PRICES = {
@@ -24,6 +24,7 @@ PRICES = {
 # Models that support server-side refusal fallback with "default" routing
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"}
 NO_ASK = {"screenshot", "zoom", "cursor_position", "wait"}
+MAX_SCROLL_CLICKS = 15  # one scroll action: a few screens at most
 
 PROMPT = """You are operating a real macOS computer for the user through screenshots, mouse and keyboard.
 
@@ -86,7 +87,7 @@ def execute(name: str, inp: dict, screen: Screen, settle: float) -> list | str:
     if name == "scroll":
         if "coordinate" in inp:
             fx.glide(*screen.to_logical(inp["coordinate"]))
-        amount = int(inp.get("scroll_amount", 3)) * 5  # mac wheel "clicks" are tiny
+        amount = min(MAX_SCROLL_CLICKS, max(0, int(inp.get("scroll_amount", 3)))) * 5  # mac wheel "clicks" are tiny
         direction = inp["scroll_direction"]
         with Modifiers(inp.get("text")):
             if direction in ("up", "down"):
@@ -95,6 +96,8 @@ def execute(name: str, inp: dict, screen: Screen, settle: float) -> list | str:
                 pyautogui.hscroll(amount if direction == "right" else -amount)
         return "OK"
     if name == "type":
+        if skip_retype(inp["text"]):
+            return ALREADY_TYPED
         type_text(inp["text"])
         return "OK"
     if name == "key":

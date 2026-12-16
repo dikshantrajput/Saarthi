@@ -38,6 +38,39 @@ def fit(w: float, h: float, long_edge: int) -> tuple[int, int]:
     return max(1, round(w * scale)), max(1, round(h * scale))
 
 
+MAX_SCROLL_SCREENS = 3   # one scroll action moves at most this many screens
+LONG_TEXT = 20           # typing at least this many chars is checked against the focused field first
+ALREADY_TYPED = "Not typed again: the focused field already holds this text."
+
+
+def clamp_scroll(amount: float, screen: float) -> float:
+    """A scroll of at most MAX_SCROLL_SCREENS screens either way (the model once asked for -29756 px)."""
+    limit = MAX_SCROLL_SCREENS * screen
+    return max(-limit, min(limit, amount))
+
+
+def _squash(s: str) -> str:
+    return " ".join((s or "").split())
+
+
+def already_typed(text: str, value: str | None, selected: str = "") -> bool:
+    """True when a long text is already in the focused field, so typing it would double it.
+    Never with a selection: then typing replaces it, which is what the model meant."""
+    if value is None or selected or len(text.strip()) < LONG_TEXT:
+        return False
+    return _squash(text) in _squash(value)
+
+
+def skip_retype(text: str) -> bool:
+    """Ask the accessibility tree whether `text` is already there. False when it can't tell."""
+    try:
+        from saarthi.accessibility import AX
+        value, selected = AX().focused_text()
+    except Exception:
+        return False
+    return already_typed(text, value, selected)
+
+
 class Screen:
     """Maps between the screenshot the model sees and pyautogui's logical points.
 

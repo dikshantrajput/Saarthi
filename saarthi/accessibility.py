@@ -345,17 +345,18 @@ class AX:
         head = f"Text of {name}, window {title!r} ({len(text)} chars{', cut at the limit' if cut else ''})"
         return head + "\n" + (text or "(no readable text; the content may be drawn, e.g. a canvas or an image)")
 
-    def focused_value(self) -> str | None:
-        """The text in the focused field of the frontmost app, or None when it can't be read
-        (no field, a password field, or no accessibility). The screen route checks it before typing."""
+    def focused_text(self) -> tuple[str | None, str]:
+        """(text in the focused field of the frontmost app, its selected text). The text is None when
+        it can't be read (no field, a password field, no accessibility). The screen route checks it
+        before typing, so it doesn't type the same reply twice."""
         app = self.ws.frontmostApplication()
         if app is None:
-            return None
+            return None, ""
         el = self.attr(self._root(app), "AXFocusedUIElement")
         if el is None or self.attr(el, "AXSubrole") == "AXSecureTextField":
-            return None
-        v = self.attr(el, "AXValue")
-        return v if isinstance(v, str) else None
+            return None, ""
+        v, sel = self.attr(el, "AXValue"), self.attr(el, "AXSelectedText")
+        return (v if isinstance(v, str) else None), (sel if isinstance(sel, str) else "")
 
     def window_rect(self, app_name: str | None) -> tuple[str, tuple[float, float, float, float]]:
         """(app name, (x, y, w, h)) of the app's front window in screen points."""

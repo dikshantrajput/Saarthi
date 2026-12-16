@@ -14,7 +14,7 @@ from saarthi.keyboard import Modifiers, map_key, type_text
 from saarthi.narrator import screen_milestone
 from saarthi.runlog import describe
 from saarthi.safety import RISKY_KEYS
-from saarthi.screen import MEDIA_TYPE, Screen, img_b64
+from saarthi.screen import ALREADY_TYPED, MEDIA_TYPE, Screen, clamp_scroll, img_b64, skip_retype
 
 PROMPT = """You are operating a real macOS computer for the user.
 - It's a Mac: use the Command key (cmd) for shortcuts. cmd+space opens Spotlight; cmd+l focuses a browser address bar; cmd+t opens a tab.
@@ -80,13 +80,18 @@ class MacDriver:
         import pyautogui
         fx.glide(*self._to(action.x, action.y))
         # scroll_x/scroll_y are pixels (positive y = down); pyautogui on macOS scrolls in lines
+        sy = clamp_scroll(action.scroll_y or 0, self.screen.shot_h)
+        sx = clamp_scroll(action.scroll_x or 0, self.screen.shot_w)
         with Modifiers(_mods(action.keys)):
-            if action.scroll_y:
-                pyautogui.scroll(-max(1, round(abs(action.scroll_y) / 10)) * (1 if action.scroll_y > 0 else -1))
-            if action.scroll_x:
-                pyautogui.hscroll(max(1, round(abs(action.scroll_x) / 10)) * (1 if action.scroll_x > 0 else -1))
+            if sy:
+                pyautogui.scroll(-max(1, round(abs(sy) / 10)) * (1 if sy > 0 else -1))
+            if sx:
+                pyautogui.hscroll(max(1, round(abs(sx) / 10)) * (1 if sx > 0 else -1))
 
     def type(self, action) -> None:
+        if skip_retype(action.text):
+            self.log.action(route="screen", action="type_skipped", output=ALREADY_TYPED)
+            return
         type_text(action.text)
 
     def wait(self, action) -> None:
