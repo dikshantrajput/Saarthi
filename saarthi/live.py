@@ -569,13 +569,29 @@ def mint_client_secret(session: dict, client=None, ttl: int = KEY_TTL_SECS) -> d
     return {"value": r.value, "expires_at": r.expires_at}
 
 
-def preview_voice(voice: str, client=None) -> bytes:
-    """A few seconds of the voice, as WAV, for the voice picker (OpenAI text-to-speech, the same voices)."""
+TTS_MODEL = "gpt-4o-mini-tts"
+TTS_PER_MINUTE = 0.015      # about: $12 per 1M audio tokens out (pricing page, Dec 2026); text in is negligible
+MAX_TTS_CHARS = 1500
+
+
+def speech(text: str, voice: str = DEFAULT_VOICE, client=None, timeout: float = 20) -> bytes:
+    """Text as WAV (24 kHz, 16-bit mono) in one of the live voices: how the Mac app says replies
+    outside a live call when its speaking voice is OpenAI. Raises on API errors."""
     if client is None:
         from openai import OpenAI
-        client = OpenAI(timeout=30, max_retries=1)
-    r = client.audio.speech.create(model="gpt-4o-mini-tts", voice=voice if voice in VOICES else DEFAULT_VOICE,
-                                   input="Namaste! I'm Saarthi. Tell me what you need, and I'll take care of it.",
-                                   instructions="Warm, natural and calm, like a helpful friend.",
+        client = OpenAI(timeout=timeout, max_retries=1)
+    r = client.audio.speech.create(model=TTS_MODEL, voice=voice if voice in VOICES else DEFAULT_VOICE,
+                                   input=(text or "")[:MAX_TTS_CHARS],
+                                   instructions="Warm, natural and calm, like a helpful friend. Brief.",
                                    response_format="wav")
     return r.content if hasattr(r, "content") else r.read()
+
+
+def wav_seconds(wav: bytes) -> float:
+    """Length of a 24 kHz 16-bit mono WAV (the speech API's format)."""
+    return max(0, len(wav) - 44) / (24000 * 2)
+
+
+def preview_voice(voice: str, client=None) -> bytes:
+    """A few seconds of the voice, as WAV, for the voice picker (OpenAI text-to-speech, the same voices)."""
+    return speech("Namaste! I'm Saarthi. Tell me what you need, and I'll take care of it.", voice, client, timeout=30)

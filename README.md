@@ -79,8 +79,10 @@ and Hinglish all work, and names you list in Settings stay spelled exactly.
   first few items, then "the rest is on screen") and replies in full; a plain "done" only after a task
   over 10 seconds. A reply or answer opens the popover on it; other results show briefly in the
   floating strip. Never the log. *After every task* and *never* are in Settings → Voice
-  (and at the bottom of the phone page). In an Indian English voice when there is one; there's a mute
-  toggle.
+  (and at the bottom of the phone page). In the Mac app, replies are said in the same OpenAI voice as
+  Live (`gpt-4o-mini-tts`, about $0.015 a minute of speech) or, in Settings → Voice → *Speaking voice*,
+  the Mac's own voice (free, offline; Indian English when there is one). The phone uses its own voice.
+  There's a mute toggle.
 
 **While a task runs** Saarthi talks a little, so a long task feels short. Setting: *Talk while
 working* (Settings → Voice, and on the phone page):

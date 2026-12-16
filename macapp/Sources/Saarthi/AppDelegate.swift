@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         registerLiveHotKey()
         voice.isLive = { [weak self] in self?.live.active ?? false }
         live.beforeTask = { [weak self] in self?.handBackFocus() }
-        live.say = { [weak self] text in self?.voice.speak(text, asked: true) }
+        live.say = { [weak self] text in self?.voice.speakOffline(text) }  // the network is gone
         live.$phase.map { $0 != .off }.removeDuplicates().receive(on: RunLoop.main)
             .sink { [weak self] on in on ? self?.showPill() : self?.pill?.orderOut(nil) }
             .store(in: &bag)

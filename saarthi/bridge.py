@@ -39,6 +39,9 @@ back to the model as the tool's output:
   {"cmd": "live_usage", "call", "usage" | "transcription" | neither (heartbeat), "ref"}   cost so far
   {"cmd": "live_settings", "model", "voice", "cap_minutes", "keywords"}   also used by the phone
   {"cmd": "voice_preview", "voice", "ref"}           ack has "wav" (base64) to play: the voice picker
+  {"cmd": "tts", "text", "voice", "ref"}             ack has "wav" (base64): a reply said in an OpenAI
+        voice outside a live call (Settings > Voice > Speaking voice). Seconds and estimated cost
+        go to runs/voice_usage.jsonl (never the text).
 While a call is live the bus also carries "live" (a call started or ended, on either device) and
 "live_note" events (what the engine tells the voice model: live.note_for).
 
@@ -140,6 +143,7 @@ class Bridge:
         self._voice_lock = threading.Lock()
         self.live = live.LiveHub(self.bus, self.runner, self.runs_dir)
         self.preview = None  # (voice) -> WAV bytes; None = OpenAI text-to-speech
+        self.speech = None   # (text, voice) -> WAV bytes; None = OpenAI text-to-speech (live.speech)
 
     # ---- output ----------------------------------------------------------- #
 
@@ -229,6 +233,8 @@ class Bridge:
             self.ack(msg, n.command(msg) if n else {"ok": False, "error": "no narrator"})
         elif cmd == "live_usage":
             self.ack(msg, self.live.usage(str(msg.get("call") or ""), msg.get("usage"), msg.get("transcription")))
+        elif cmd == "tts":
+            threading.Thread(target=self.tts, args=(msg,), daemon=True).start()
         elif cmd == "voice_preview":
             threading.Thread(target=self.voice_preview, args=(msg,), daemon=True).start()
         elif cmd == "ping":
@@ -256,6 +262,26 @@ class Bridge:
         import base64
         try:
             wav = (self.preview or live.preview_voice)(str(msg.get("voice") or live.DEFAULT_VOICE))
+            self.ack(msg, {"ok": True, "wav": base64.b64encode(wav).decode()})
+        except Exception as e:
+            from saarthi.errors import friendly
+            self.ack(msg, {"ok": False, "error": friendly(e)})
+
+    def tts(self, msg: dict) -> None:
+        import base64
+        import time as _time
+        try:
+            wav = (self.speech or live.speech)(str(msg.get("text") or ""), str(msg.get("voice") or live.DEFAULT_VOICE))
+            secs = live.wav_seconds(wav)
+            try:
+                self.runs_dir.mkdir(parents=True, exist_ok=True)
+                with (self.runs_dir / "voice_usage.jsonl").open("a") as f:
+                    f.write(json.dumps({"ts": _time.strftime("%Y-%m-%dT%H:%M:%S"), "source": "tts",
+                                        "model": live.TTS_MODEL, "seconds": round(secs, 2),
+                                        "cost_usd": round(secs / 60 * live.TTS_PER_MINUTE, 6),
+                                        "chars": len(str(msg.get("text") or ""))}) + "\n")
+            except OSError:
+                pass
             self.ack(msg, {"ok": True, "wav": base64.b64encode(wav).decode()})
         except Exception as e:
             from saarthi.errors import friendly

@@ -192,7 +192,7 @@ final class AppleTranscriber {
 ///   Risky approvals refuse a spoken answer in the engine itself: they need a click.
 /// - Speaks only short things: answers, approval questions, errors, sometimes the result (SpeechPolicy).
 ///   Never the log. Stops when a task starts, Stop is pressed, or the person starts talking.
-final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     enum Phase { case idle, listening, transcribing }
 
     @Published private(set) var phase: Phase = .idle
@@ -219,6 +219,11 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     private var files: [String: URL] = [:]
     private var listenStarted = Date()
     private var waiting: String?   // the one line waiting for the current one to finish (never more)
+    private var player: AVAudioPlayer?   // a line in the OpenAI voice
+    private var fetching = 0             // the OpenAI line being made (0: none); a newer number makes it stale
+    private var lineID = 0
+    /// Something is being said, or about to be (the OpenAI audio is on its way).
+    private var busy: Bool { synth.isSpeaking || player?.isPlaying == true || fetching != 0 }
 
     init(settings: AppSettings, engine: Engine) {
         self.settings = settings
@@ -247,7 +252,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
             show("You're live: just talk.")
             return
         }
-        synth.stopSpeaking(at: .immediate)  // don't record our own voice
+        stopSpeaking()  // don't record our own voice
         cancelCountdown()
         // Without these keys in Info.plist macOS kills the app on first mic use (e.g. a `swift build` binary).
         guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
@@ -419,7 +424,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         guard settings.speakMode != "never", !text.isEmpty else { return }
         if kind == "final" && ev["important"] as? Bool == false && settings.speakMode != "always" { return }
         if kind == "approval" || kind == "final" { waiting = nil }
-        if synth.isSpeaking { waiting = text } else { speak(text) }
+        if busy { waiting = text } else { speak(text) }
     }
 
     /// The acknowledgement: a short, quiet chime (the narrator skips it while another app has the mic).
@@ -434,15 +439,72 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     func speak(_ text: String, asked: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard asked || !settings.voiceMuted, !t.isEmpty, phase != .listening else { return }
-        if asked { synth.stopSpeaking(at: .immediate) }
+        if asked { stopSpeaking() }
+        if settings.speechVoice == "openai" && engine.hasKey && engine.state == .ready {
+            speakOpenAI(t)
+        } else {
+            speakOnMac(t)
+        }
+    }
+
+    /// Always the Mac's own voice: for when the network is what failed.
+    func speakOffline(_ text: String) {
+        stopSpeaking()
+        speakOnMac(text)
+    }
+
+    private func speakOnMac(_ t: String) {
         let u = AVSpeechUtterance(string: t)
         u.voice = Self.voice(for: t)
         synth.speak(u)
     }
 
+    /// The engine makes the audio (the key stays there); it plays here. A line that comes back
+    /// after Stop, a new task or the person talking is thrown away. On any error: the Mac's voice.
+    private func speakOpenAI(_ t: String) {
+        lineID += 1
+        let id = lineID
+        fetching = id
+        speaking = true
+        engine.request(["cmd": "tts", "text": t, "voice": settings.liveVoice], timeout: 15) { [weak self] r in
+            guard let self, self.fetching == id else { return }  // stale: stopped meanwhile
+            self.fetching = 0
+            guard self.phase != .listening else { self.speaking = false; return }
+            if r["ok"] as? Bool == true, let b64 = r["wav"] as? String, let data = Data(base64Encoded: b64),
+               let p = try? AVAudioPlayer(data: data) {
+                p.delegate = self
+                self.player = p
+                p.play()
+            } else {
+                self.speakOnMac(t)
+            }
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully ok: Bool) {
+        DispatchQueue.main.async {
+            guard p === self.player else { return }
+            self.player = nil
+            self.speaking = self.synth.isSpeaking
+            self.next()
+        }
+    }
+
+    /// The line that waited for the one just said.
+    private func next() {
+        if !busy, let line = waiting {
+            waiting = nil
+            speak(line)
+        }
+    }
+
     func stopSpeaking() {
         waiting = nil
+        fetching = 0
+        player?.stop()
+        player = nil
         synth.stopSpeaking(at: .immediate)
+        speaking = false
     }
 
     /// An Indian English voice (Hindi for Devanagari text) when this Mac has one, the best quality first.
@@ -459,11 +521,8 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         DispatchQueue.main.async {
-            self.speaking = s.isSpeaking
-            if !s.isSpeaking, let next = self.waiting {
-                self.waiting = nil
-                self.speak(next)
-            }
+            self.speaking = self.busy
+            self.next()
         }
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {

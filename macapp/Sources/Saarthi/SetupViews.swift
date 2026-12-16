@@ -431,7 +431,17 @@ struct VoiceTab: View {
                      + "items, then “the rest is on screen”). A plain “done” only after a long task, or when "
                      + "the popover is closed. Never the log. Uses an Indian English voice when this Mac has one.")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Test voice") { voice.speak("Namaste! Send the email to Rahul with report.pdf attached?") }
+                Picker("Speaking voice", selection: $settings.speechVoice) {
+                    Text("OpenAI: \(settings.liveVoice.capitalized), same as Live").tag("openai")
+                    Text("This Mac (free, offline)").tag("mac")
+                }
+                Text(settings.speechVoice == "openai"
+                     ? "Replies are said in the voice picked under Live (gpt-4o-mini-tts), about $0.015 a minute of "
+                       + "speech: a short line costs a fraction of a cent. It needs the API key and the internet; "
+                       + "without them it uses this Mac's voice."
+                     : "This Mac's own voice: free and works offline. The Indian English voice when there is one.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Test voice") { voice.speak("Namaste! Send the email to Rahul with report.pdf attached?", asked: true) }
                     .disabled(settings.voiceMuted)
                 Picker("Talk while working", selection: $settings.talkLevel) {
                     Text("Chatty").tag("chatty")

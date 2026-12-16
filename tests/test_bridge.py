@@ -295,3 +295,29 @@ class InAppMessagesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpeechTests(unittest.TestCase):
+    def test_tts_returns_wav_and_logs_seconds_not_words(self):
+        import base64
+        import json as _json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Out()
+            b = Bridge(out, run_task=lambda *a: {}, runs_dir=Path(tmp), permissions_fn=lambda: {})
+            wav = b"RIFF" + b"\0" * 40 + b"\0\1" * 24000   # one second of 24 kHz 16-bit mono
+            b.speech = lambda text, voice: wav if voice == "cedar" else b""
+            b.handle({"cmd": "tts", "text": "Found 3 unread.", "voice": "cedar", "ref": "t1"})
+            ack = out.wait(lambda e: e["type"] == "ack" and e["ref"] == "t1")
+            self.assertTrue(ack["result"]["ok"])
+            self.assertEqual(base64.b64decode(ack["result"]["wav"]), wav)
+            rec = _json.loads((Path(tmp) / "voice_usage.jsonl").read_text().splitlines()[-1])
+            self.assertEqual((rec["source"], rec["seconds"], rec["chars"]), ("tts", 1.0, 15))
+            self.assertNotIn("unread", _json.dumps(rec))
+
+            def boom(text, voice):
+                raise RuntimeError("no network")
+            b.speech = boom
+            b.handle({"cmd": "tts", "text": "x", "voice": "marin", "ref": "t2"})
+            self.assertFalse(out.wait(lambda e: e["type"] == "ack" and e["ref"] == "t2")["result"]["ok"])

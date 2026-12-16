@@ -229,7 +229,11 @@ first time a task uses them. Click **Allow**.
   - **Never**.
 
   The result itself comes from the same narrator. Never the log or the steps, and nothing for a task
-  you stopped. Speech stops when a new task
+  you stopped. **Speaking voice** (Settings → Voice): *OpenAI* (default) says replies in the voice
+  picked under Live, with `gpt-4o-mini-tts`: about $0.015 a minute of speech, so a short line costs
+  a fraction of a cent (logged in `runs/voice_usage.jsonl` as `tts`: seconds and cost, never the
+  words). The engine makes the audio, so the key stays there; it takes about a second, and without a
+  key or the internet the Mac's voice says it instead. *This Mac* is free and offline. Speech stops when a new task
   starts, when you press Stop, and when you start talking. The 🔈 button at the top of the popover
   mutes it. It uses the Indian English voice (Rishi) and
   Hindi (Lekha) for Devanagari text. Better voices: System Settings → Accessibility → Spoken Content
