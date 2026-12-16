@@ -29,6 +29,8 @@ final class AppSettings: ObservableObject {
     @Published var voiceRunDelay: Double { didSet { d.set(voiceRunDelay, forKey: "voiceRunDelay") } }
     /// Talk while working (saarthi/narrator.py): chatty | normal | quiet. Shared with the phone page.
     @Published var talkLevel: String { didSet { d.set(talkLevel, forKey: "talkLevel") } }
+    /// One useful line after a task (saarthi/narrator.py): on | offers | off. Shared with the phone page.
+    @Published var followups: String { didSet { d.set(followups, forKey: "followups") } }
     /// Who says replies outside a live call: "openai" (the Live voice, via the engine) or "mac".
     @Published var speechVoice: String { didSet { d.set(speechVoice, forKey: "speechVoice") } }
     // live voice (OpenAI Realtime)
@@ -58,7 +60,7 @@ final class AppSettings: ObservableObject {
             "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
-            "voiceMuted": false, "speakMode": "smart", "voiceRunDelay": 3.0, "talkLevel": "normal", "speechVoice": "openai",
+            "voiceMuted": false, "speakMode": "smart", "voiceRunDelay": 3.0, "talkLevel": "normal", "followups": "on", "speechVoice": "openai",
             "liveModel": "gpt-realtime-2.1-mini", "liveVoice": "marin", "liveCapMinutes": 30.0,
             "liveHotKeyCode": kVK_Space, "liveHotKeyMods": optionKey | shiftKey, "liveHotKeyLabel": "⌥⇧Space",
         ])
@@ -83,6 +85,7 @@ final class AppSettings: ObservableObject {
         speakMode = mode == "voice" ? "smart" : mode  // "voice" (only voice tasks) was the old default
         voiceRunDelay = d.double(forKey: "voiceRunDelay")
         talkLevel = d.string(forKey: "talkLevel") ?? "normal"
+        followups = d.string(forKey: "followups") ?? "on"
         speechVoice = d.string(forKey: "speechVoice") ?? "openai"
         liveModel = d.string(forKey: "liveModel") ?? "gpt-realtime-2.1-mini"
         liveVoice = d.string(forKey: "liveVoice") ?? "marin"

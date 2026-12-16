@@ -428,8 +428,9 @@ struct VoiceTab: View {
                     Text("Never").tag("never")
                 }.disabled(settings.voiceMuted)
                 Text("When it matters: approval questions, errors, and answers to questions (the first few "
-                     + "items, then “the rest is on screen”). A plain “done” only after a long task, or when "
-                     + "the popover is closed. Never the log. Uses an Indian English voice when this Mac has one.")
+                     + "items, then “the rest is on screen”). For something you can see, like a search or dark "
+                     + "mode, a chime and the result on screen, unless you asked by voice or it took long. "
+                     + "Never the app, the browser or the clicks. Uses an Indian English voice when this Mac has one.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Speaking voice", selection: $settings.speechVoice) {
                     Text("OpenAI: \(settings.liveVoice.capitalized), same as Live").tag("openai")
@@ -449,11 +450,23 @@ struct VoiceTab: View {
                     Text("Quiet").tag("quiet")
                 }
                 .onChange(of: settings.talkLevel) { level in engine.narrator(["level": level]) }
+                Picker("Follow-ups", selection: $settings.followups) {
+                    Text("On").tag("on")
+                    Text("Offers only").tag("offers")
+                    Text("Off").tag("off")
+                }
+                .onChange(of: settings.followups) { f in engine.narrator(["followups": f]) }
                 Text("Normal: “On it” for spoken tasks, a milestone at most every 10 s (“Opening Gmail”, “Found 3 "
                      + "unread”), what it finds as it goes, and one “this one's taking a bit” after 30 s. Chatty: a "
                      + "milestone about every 6 s. Quiet: only approvals, errors and the result. It stays silent "
                      + "while you talk or another app is using the mic (a Meet or Zoom call); the pill and the "
                      + "popover still show every line. Same setting on the phone page.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Follow-ups: now and then, one short line after a task, when it clearly helps: the obvious "
+                     + "next step (“Want me to open his latest game?”) or one fact that matters. Never after volume, "
+                     + "dark mode or opening an app, and never twice. Say “yes” within a few seconds, or click "
+                     + "“Yes, do it”, to run the offer; it asks for approval like any other task. Offers only: no "
+                     + "facts. Same setting on the phone page.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Spoken replies") }
 

@@ -219,11 +219,20 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     private var files: [String: URL] = [:]
     private var listenStarted = Date()
     private var waiting: String?   // the one line waiting for the current one to finish (never more)
+    private var waitingPause = false   // the waiting line is a follow-up: a short pause before it
+    private var pauseToken = 0         // a pause in progress (0: none); Stop makes it stale
+    private var armAfterSpeech = false // a spoken offer from a voice task: listen for "yes" once it's said
+    // Listening without the shortcut after an offer: about 5 s for a "yes" (or the next task).
+    private var armed = false
+    private var armedHeard = false     // speech was heard in the armed window
+    private var armedLastLoud = Date()
+    private var armedTimer: Timer?
+    static let armedSeconds = 5.0
     private var player: AVAudioPlayer?   // a line in the OpenAI voice
     private var fetching = 0             // the OpenAI line being made (0: none); a newer number makes it stale
     private var lineID = 0
     /// Something is being said, or about to be (the OpenAI audio is on its way).
-    private var busy: Bool { synth.isSpeaking || player?.isPlaying == true || fetching != 0 }
+    private var busy: Bool { synth.isSpeaking || player?.isPlaying == true || fetching != 0 || pauseToken != 0 }
 
     init(settings: AppSettings, engine: Engine) {
         self.settings = settings
@@ -232,7 +241,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         synth.delegate = self
         engine.onHeard = { [weak self] ev in self?.heard(ev) }
         engine.onSpeak = { [weak self] text in self?.speakImportant(text) }
-        engine.onTaskStart = { [weak self] in self?.stopSpeaking() }
+        engine.onTaskStart = { [weak self] in self?.stopSpeaking(); self?.cancelArmed() }
         engine.onStopRequested = { [weak self] in self?.stopSpeaking() }
         engine.onSay = { [weak self] ev in self?.say(ev) }
         engine.onSayClear = { [weak self] in self?.stopSpeaking() }
@@ -246,8 +255,11 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
 
     // MARK: listening
 
-    func startListening() {
+    /// armed: started by itself after a spoken offer, not by the shortcut. Then it never shows
+    /// permission hints, stops on its own after a short silence, and sends nothing if no one spoke.
+    func startListening(armed auto: Bool = false) {
         guard phase == .idle else { return }
+        if auto && (isLive() || !Mic.granted || engine.running) { return }
         if isLive() {
             show("You're live: just talk.")
             return
@@ -309,10 +321,61 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         feedback = nil
         phase = .listening
         engine.narrator(["talking": true])  // nothing is said while the mic is open
+        if auto { watchArmed() }
+    }
+
+    /// The armed window: give up quietly if nobody spoke within `armedSeconds` (no recording is
+    /// sent, so it costs nothing); after speech, stop at the first pause of about a second.
+    private func watchArmed() {
+        armed = true
+        armedHeard = false
+        armedLastLoud = Date()
+        let feed = recorder.onBuffer
+        recorder.onBuffer = { [weak self] buf in
+            feed?(buf)
+            guard let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
+            var sum: Float = 0
+            for i in 0..<Int(buf.frameLength) { sum += ch[i] * ch[i] }
+            let loud = (sum / Float(buf.frameLength)).squareRoot() > 0.02
+            if loud { DispatchQueue.main.async { self?.armedHeard = true; self?.armedLastLoud = Date() } }
+        }
+        show("Listening… say “yes”, or what's next.")
+        armedTimer?.invalidate()
+        armedTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self, self.armed, self.phase == .listening else { return }
+            let now = Date()
+            if !self.armedHeard && now.timeIntervalSince(self.listenStarted) > Self.armedSeconds {
+                self.cancelArmed()
+            } else if self.armedHeard && (now.timeIntervalSince(self.armedLastLoud) > 0.9
+                                          || now.timeIntervalSince(self.listenStarted) > 12) {
+                self.endArmed()
+                self.stopListening()
+            }
+        }
+    }
+
+    private func endArmed() {
+        armed = false
+        armedTimer?.invalidate()
+        armedTimer = nil
+    }
+
+    /// Stop an armed window without sending anything.
+    func cancelArmed() {
+        guard armed else { return }
+        endArmed()
+        guard phase == .listening else { return }
+        engine.narrator(["talking": false])
+        recorder.discard()
+        apple?.cancel()
+        apple = nil
+        phase = .idle
+        feedback = nil
     }
 
     func stopListening() {
         guard phase == .listening else { return }
+        endArmed()  // the shortcut released during an armed window: send what was said
         engine.narrator(["talking": false])
         let rec = recorder.stop()
         let secs = rec?.1 ?? Date().timeIntervalSince(listenStarted)
@@ -421,10 +484,32 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         let kind = ev["kind"] as? String ?? ""
         let text = (ev["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if kind == "ack" { Self.chime() }
+        // The one rule (SpeechPolicy): a line that isn't important, like the result of a visible task
+        // typed here, is the chime plus the screen, unless set to speak after every task.
+        let quietResult = ev["important"] as? Bool == false && settings.speakMode != "always"
+        if kind == "final" && quietResult { Self.chime() }
         guard settings.speakMode != "never", !text.isEmpty else { return }
-        if kind == "final" && ev["important"] as? Bool == false && settings.speakMode != "always" { return }
-        if kind == "approval" || kind == "final" { waiting = nil }
-        if busy { waiting = text } else { speak(text) }
+        if (kind == "final" || kind == "followup") && quietResult { return }
+        if kind == "approval" || kind == "final" { waiting = nil; waitingPause = false; armAfterSpeech = false }
+        if kind == "followup" {
+            // An offer to a spoken task: once it's said, listen a few seconds for "yes".
+            armAfterSpeech = ev["offer"] as? Bool == true && via == "voice" && settings.holdToTalk == true
+                && !settings.voiceMuted
+            if busy { waiting = text; waitingPause = true } else { pauseThenSpeak(text) }
+            return
+        }
+        if busy { waiting = text; waitingPause = false } else { speak(text) }
+    }
+
+    /// A follow-up comes after a short pause, so it doesn't run into the result.
+    private func pauseThenSpeak(_ text: String) {
+        pauseToken += 1
+        let token = pauseToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, self.pauseToken == token else { return }  // stopped meanwhile
+            self.pauseToken = 0
+            self.speak(text)
+        }
     }
 
     /// The acknowledgement: a short, quiet chime (the narrator skips it while another app has the mic).
@@ -490,16 +575,27 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         }
     }
 
-    /// The line that waited for the one just said.
+    /// The line that waited for the one just said; after the last one, the armed mic for an offer.
     private func next() {
-        if !busy, let line = waiting {
+        guard !busy else { return }
+        if let line = waiting {
+            let pause = waitingPause
             waiting = nil
-            speak(line)
+            waitingPause = false
+            if pause { pauseThenSpeak(line) } else { speak(line) }
+            return
+        }
+        if armAfterSpeech {
+            armAfterSpeech = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.startListening(armed: true) }
         }
     }
 
     func stopSpeaking() {
         waiting = nil
+        waitingPause = false
+        pauseToken = 0
+        armAfterSpeech = false
         fetching = 0
         player?.stop()
         player = nil

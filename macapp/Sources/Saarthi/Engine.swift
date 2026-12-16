@@ -433,7 +433,7 @@ final class Engine: ObservableObject {
             info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
             if settings.remoteOn { setRemote(on: true) }
             sendLiveSettings()
-            narrator(["level": settings.talkLevel])
+            narrator(["level": settings.talkLevel, "followups": settings.followups])
             if let q = queuedRun { queuedRun = nil; send(q) }
             onEngineStart?()
         case "status":
@@ -511,8 +511,9 @@ final class Engine: ObservableObject {
             guard !text.isEmpty, running else { break }
             if (ev["kind"] as? String) == "finding" {
                 findings.append(text)
-            } else if (ev["kind"] as? String) == "milestone" {
-                // A milestone joins the timeline, so it's there with the voice off too.
+            } else if ["milestone", "note"].contains(ev["kind"] as? String ?? "") {
+                // A milestone joins the timeline, so it's there with the voice off too. A note (the
+                // screen route's own words) is only ever shown.
                 steps.append(StepItem(id: -1000 - steps.count, text: text, state: .note))
             }
             narration = (text, Date())
@@ -525,6 +526,7 @@ final class Engine: ObservableObject {
             onSayClear?()
         case "talk":
             if let level = ev["level"] as? String, level != settings.talkLevel { settings.talkLevel = level }
+            if let f = ev["followups"] as? String, f != settings.followups { settings.followups = f }
         case "live", "live_note":
             onLive?(ev)
         case "queued":

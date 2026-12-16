@@ -34,7 +34,8 @@ struct PopoverView: View {
             taskField
             if engine.running && !engine.findings.isEmpty { SoFarCard(findings: engine.findings) }
             if let r = engine.result, !engine.running {
-                ResultCard(result: r, speak: { voice.speak($0, asked: true) }, openWindow: { actions.openResult(r) })
+                ResultCard(result: r, speak: { voice.speak($0, asked: true) }, openWindow: { actions.openResult(r) },
+                           accept: { voice.runTask?($0, false, "typed") })
             }
             activity
             if engine.running { stopButton }

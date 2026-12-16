@@ -27,6 +27,11 @@ struct TaskResult: Identifiable, Equatable {
     var actions: Int?
     var screenshots: Int?
     var dryRun = false
+    /// One useful sentence after the result ("Want me to open his latest game?"), or empty.
+    var followup = ""
+    /// What a "yes" to the follow-up runs (an offer of a next step), or empty.
+    var followupTask = ""
+    var followupOffer = false
 
     init() {}
 
@@ -46,6 +51,10 @@ struct TaskResult: Identifiable, Equatable {
         actions = (s["actions"] as? NSNumber)?.intValue
         screenshots = (s["screenshots"] as? NSNumber)?.intValue
         self.dryRun = dryRun || outcome == "dry-run"
+        let f = ev["followup"] as? [String: Any] ?? [:]
+        followup = f["text"] as? String ?? ""
+        followupTask = f["task"] as? String ?? ""
+        followupOffer = f["offer"] as? Bool ?? false
     }
 
     var finished: Bool { outcome == "finished" || outcome == "dry-run" }
@@ -61,6 +70,7 @@ struct TaskResult: Identifiable, Equatable {
         if failed { return problem.isEmpty ? (summary.isEmpty ? "That didn't finish." : summary) : problem }
         if stopped { return problem.isEmpty ? "Stopped." : problem }
         if outcome == "dry-run" && summary.isEmpty { return "Dry run done. Nothing was changed." }
+        if route == "rules" && !spoken.isEmpty { return spoken }  // "Turned it all the way up.", not the log's label
         return summary.isEmpty ? "Done." : summary
     }
 
@@ -90,8 +100,11 @@ struct TaskResult: Identifiable, Equatable {
 ///   the person asked and is waiting. Later, or for a task that did something, the floating strip
 ///   shows the result for a few seconds instead, without taking keyboard focus.
 /// - Speech comes from the engine's narrator (saarthi/narrator.py "say" events): what to say during
-///   the task and at its end. The app adds only its Speak setting: never says nothing; "when it
-///   matters" skips a plain result of a quick typed task; "after every task" says that too.
+///   the task and at its end. One rule decides there (a line's `important`): a visible task typed at
+///   the Mac is the screen, so its result is not important; voice, the phone, answers, errors and
+///   long tasks are. The app adds only its Speak setting: "never" says nothing; "when it matters"
+///   plays the chime for a result that isn't important and shows it, without words; "after every
+///   task" says it too. A follow-up has the importance of the result before it.
 /// - A notification only after a long task the person isn't looking at, so the result waits in
 ///   Notification Center.
 enum SpeechPolicy {
@@ -223,6 +236,8 @@ struct ResultCard: View {
     let result: TaskResult
     let speak: (String) -> Void
     let openWindow: () -> Void
+    /// Run the offered next step (the follow-up's "Yes, do it").
+    var accept: ((String) -> Void)? = nil
     @State private var answerHeight: CGFloat = 0
     @State private var copied = false
 
@@ -261,6 +276,20 @@ struct ResultCard: View {
                 }
                 .frame(height: min(max(answerHeight, 20), maxAnswerHeight))
                 .onPreferenceChange(HeightKey.self) { answerHeight = $0 }
+            }
+            if result.finished && !result.followup.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: result.followupOffer ? "questionmark.bubble" : "lightbulb")
+                        .foregroundStyle(Color.accentColor)
+                    Text(result.followup).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 4)
+                    if !result.followupTask.isEmpty, let accept {
+                        Button("Yes, do it") { accept(result.followupTask) }
+                            .controlSize(.small)
+                            .help(result.followupTask)
+                    }
+                }
             }
             if result.failed && !result.fix.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
