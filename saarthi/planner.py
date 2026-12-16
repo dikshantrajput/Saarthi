@@ -6,6 +6,9 @@ Speed and token habits (several borrowed from Freefall):
 - an element list is only re-sent after the UI changed or something failed, and only if it differs
   from the last one sent
 - every executed step is recorded so a confirmed run can be replayed later with no model (recipes)
+- the conversation is sent by this loop, not kept on the server (previous_response_id), so older
+  bulky outputs can shrink: the newest page text and the newest UI list stay whole, older ones keep
+  their first TRIM_KEEP chars, and only the latest turn's screenshot is sent again
 """
 
 from __future__ import annotations
@@ -16,8 +19,9 @@ import time
 
 from saarthi import overlay_client as fx
 from saarthi.console import ConsoleIO
-from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.errors import API_RETRIES, API_TIMEOUT, FatalError
 from saarthi.intents import place_of, progress
+from saarthi.look import MAX_LOOKS, NO_LOOK_YET, NO_LOOKS_LEFT, look_output
 from saarthi.tools import (
     BY_ELEMENT,
     PLANNER_PROMPT,
@@ -63,6 +67,42 @@ NOT_A_STEP = {"get_ui", "list_menus", "app_dictionary", "list_shortcuts", "wait"
 TELL_KINDS = ("milestone", "finding")
 
 
+TRIM_KEEP = 300          # chars an older bulky output keeps
+TRIM_FROM = 600          # outputs shorter than this are never trimmed
+TRIMMED = " … (trimmed; read again if needed)"
+IMAGE_GONE = "(screenshot from an earlier look; not sent again)"
+# what each tool's output is, for trimming: the newest of each kind stays whole
+KIND = {"read_text": "read", "get_ui": "ui", "look": "image"}
+
+
+def trim_history(history: list, kinds: dict, turn_start: int) -> list:
+    """The conversation to send: items from the latest turn (index >= turn_start) and the newest
+    page text and UI list stay whole; older bulky outputs keep their first TRIM_KEEP chars; older
+    screenshots become a line of text. Never changes `history` itself."""
+    newest = {}
+    for i, k in kinds.items():
+        if k in ("read", "ui") and i > newest.get(k, -1):
+            newest[k] = i
+    keep = set(newest.values())
+    out = []
+    for i, item in enumerate(history):
+        k = kinds.get(i)
+        if i >= turn_start or i in keep or not isinstance(item, dict):
+            out.append(item)
+            continue
+        if k == "image":
+            text = next((c["text"] for c in item["output"] if c.get("type") == "input_text"), "")
+            out.append({**item, "output": IMAGE_GONE + " " + text[:TRIM_KEEP]})
+            continue
+        field = "output" if item.get("type") == "function_call_output" else "content"
+        val = item.get(field)
+        if isinstance(val, str) and len(val) > TRIM_FROM:
+            out.append({**item, field: val[:TRIM_KEEP] + TRIMMED})
+        else:
+            out.append(item)
+    return out
+
+
 def ui_context(ax, limit: int = 60) -> str:
     """Compact element list of the app being worked on.
     Skips terminals/IDEs: that's where this agent runs, and it can hold secrets."""
@@ -71,6 +111,8 @@ def ui_context(ax, limit: int = 60) -> str:
         return f"(Frontmost app is {front}, the agent's own terminal; its UI is not shown. Open the target app first.)"
     try:
         return "Current UI (ids valid until the next UI list):\n" + ax.snapshot(None, None, limit=limit)
+    except FatalError:
+        raise  # a missing or stale permission: no route will work, say so
     except Exception as e:
         return f"(Could not read the UI: {e})"
 
@@ -79,7 +121,7 @@ def _out(call_id: str, text: str) -> dict:
     return {"type": "function_call_output", "call_id": call_id, "output": text}
 
 
-def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[str, str, dict]:
+def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None) -> tuple[str, str, dict]:
     """Returns (outcome, final_text, stats).
     outcome: finished | escalate | max_steps | rejected
     stats["steps"]: executed steps, in the form recipes.py replays.
@@ -90,14 +132,19 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
     if ax is None:
         from saarthi.accessibility import AX
         ax = AX()
+    if looker is None:
+        from saarthi.look import Looker
+        looker = Looker(getattr(args, "width", 1280) or 1280)
     io = io or ConsoleIO(args.auto)
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
-                       answer="", followup="", followup_task=None, warnings=[], tells=0, tell_only_turns=0)
+                       answer="", followup="", followup_task=None, warnings=[], tells=0, tell_only_turns=0,
+                       looks=0, clicks_at=0, per_call_input=[])
 
     last_ui = ui_context(ax)
     context = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
-    next_input: list = [{"role": "user", "content": f"{task}\n\n{context}"}]
-    prev = None
+    history: list = [{"role": "user", "content": task}, {"role": "user", "content": context}]
+    kinds: dict[int, str] = {1: "ui"}
+    turn_start = 0
     final = ""
     place = ax.frontmost()   # the app or site being worked in: a step elsewhere starts a new phase
     read_before = False
@@ -105,19 +152,19 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
     for step in range(1, args.max_steps + 1):
         io.checkpoint()
         t0 = time.time()
-        kw: dict = dict(model=args.model, instructions=PLANNER_PROMPT, tools=TOOLS, input=next_input)
-        if prev:
-            kw["previous_response_id"] = prev
+        kw: dict = dict(model=args.model, instructions=PLANNER_PROMPT, tools=TOOLS,
+                        input=trim_history(history, kinds, turn_start))
         if args.effort:
             kw["reasoning"] = {"effort": args.effort}
         resp = client.responses.create(**kw)
         dt = time.time() - t0
-        prev = resp.id
         stats["model_calls"] += 1
         stats["model_secs"] += dt
         if resp.usage:
             stats["input"] += resp.usage.input_tokens or 0
             stats["output"] += resp.usage.output_tokens or 0
+            stats["per_call_input"].append(resp.usage.input_tokens or 0)
+        history.extend(resp.output)  # the model's own items (reasoning, calls) go back as they came
 
         calls = [o for o in resp.output if o.type == "function_call"]
         if resp.output_text:
@@ -129,6 +176,7 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
             stats["tell_only_turns"] += 1  # the prompt forbids it: it costs a whole extra model call
 
         outputs: list = []
+        out_kinds: dict[int, str] = {}  # index in outputs -> KIND
         stop = None          # (outcome, text)
         failed = False       # an action failed: skip the rest of this batch
         ui_changed = False
@@ -175,6 +223,14 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 stop = ("escalate", f"{a.get('reason', '')}. Progress so far: {a.get('progress', '')}")
                 continue
 
+            if c.name == "look" and stats["looks"] >= MAX_LOOKS:
+                outputs.append(_out(c.call_id, NO_LOOKS_LEFT))
+                continue
+            if c.name == "click_at" and looker.last is None:
+                outputs.append(_out(c.call_id, f"ERROR: {NO_LOOK_YET}"))
+                failed = True
+                continue
+
             label_of = ax.label_of if ax is not None else None
             shown = c.name not in NOT_A_STEP
             if args.dry_run and c.name not in READ_ONLY:
@@ -211,8 +267,16 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 read_before = True
             n = io.step(progress(c.name, a, label_of), app=where or place, phase=phase) if shown else None
             a0 = time.time()
+            image = None
             try:
-                ok, out = execute_tool(c.name, a, ax)
+                if c.name == "look":
+                    ok, out, image = _look(looker, ax, a, log, stats)
+                elif c.name == "click_at":
+                    ok, out = _click_at(looker, a, log, stats)
+                else:
+                    ok, out = execute_tool(c.name, a, ax)
+            except FatalError:
+                raise  # e.g. Accessibility permission lost: the model can't fix that
             except Exception as e:  # report back so the model can adapt
                 ok, out = False, f"{type(e).__name__}: {e}"
             if n is not None:
@@ -229,7 +293,9 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 stats["steps"].append(dict(tool=c.name, args=a, **({"target": target} if target else {})))
             log.action(route="planner", step=step, action=c.name, input=a, ok=ok, output=out[:300],
                        secs=round(secs, 3))
-            outputs.append(_out(c.call_id, out if ok else f"ERROR: {out}"))
+            if c.name in KIND and ok:
+                out_kinds[len(outputs)] = KIND[c.name]
+            outputs.append(_out(c.call_id, image if image is not None else (out if ok else f"ERROR: {out}")))
             if not ok:
                 failed = True
                 stats["failed"] += 1
@@ -240,8 +306,36 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
         # but don't spend tokens re-sending a list the model already has
         if ui_changed or failed:
             ui = ui_context(ax)
+            if ui != last_ui:
+                out_kinds[len(outputs)] = "ui"
             outputs.append({"role": "user", "content": UI_UNCHANGED if ui == last_ui else ui})
             last_ui = ui
-        next_input = outputs
+        turn_start = len(history)
+        for j, k in out_kinds.items():
+            kinds[turn_start + j] = k
+        history.extend(outputs)
 
     return "max_steps", final, stats
+
+
+def _look(looker, ax, a: dict, log, stats: dict) -> tuple[bool, str, list | None]:
+    """One screenshot of the front window, for the model to see. (ok, log text, output items)."""
+    from saarthi.errors import screen_permission_help, screen_recording_allowed
+    if not screen_recording_allowed():
+        return False, screen_permission_help(), None
+    shot = looker.take(ax, a.get("app"))
+    stats["looks"] += 1
+    if hasattr(log, "screenshot"):
+        log.screenshot(shot.b64)   # counted in summary.json's `screenshots` and the receipt
+    w, h = shot.size
+    return True, f"looked at {shot.app} ({w}x{h})", look_output(shot, str(a.get("question") or ""),
+                                                               MAX_LOOKS - stats["looks"])
+
+
+def _click_at(looker, a: dict, log, stats: dict) -> tuple[bool, str]:
+    x, y = int(a["x"]), int(a["y"])
+    if hasattr(log, "mark"):
+        log.mark("click_at", {"coordinate": [x, y]})  # drawn on the saved look
+    px, py = looker.click(x, y)
+    stats["clicks_at"] += 1
+    return True, f"clicked ({x}, {y}) in the screenshot = screen point ({px:.0f}, {py:.0f})"

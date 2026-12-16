@@ -41,7 +41,8 @@ FOLLOWUP_RULE = ("Optional, usually null. One sentence, at most 15 words, said a
                  "if they're on the page you read, or stable, well known and certain; otherwise offer a next step "
                  "or leave it null. null for routine tasks (volume, dark mode, opening apps, media), and never "
                  "about their private data beyond what they asked to see.")
-READ_TEXT_CHARS = 6000  # default cap of read_text; the model can ask for less or more (up to 20000)
+READ_TEXT_CHARS = 4000  # default cap of read_text: every later model call re-sends it
+READ_TEXT_MAX = 8000    # the most the model can ask for
 INTENT = {"type": "string", "description": "what this does for the user, under 12 plain words, no code, "
           "e.g. 'Send the email to Rahul with report.pdf attached'"}
 TOOLS = [
@@ -73,14 +74,17 @@ TOOLS = [
         "intent": INTENT}),
     # accessibility tree
     fn("get_ui", "Read-only. List named, visible elements (buttons, links, fields, text) of an app's front window "
-       "from the accessibility tree, numbered [id], to find things to press or fill. Use query to filter (it "
-       "keeps the list short). Call again after the UI changes. To read content, use read_text instead.",
+       "from the accessibility tree, numbered [id], to find things to press or fill. In a browser it lists the "
+       "page, not the browser around it. The first line is the focused element (where typing goes), e.g. "
+       "\"focus: [1] textarea 'Message Body'\". Use query to filter (it keeps the list short). Call again "
+       "after the UI changes. To read content, use read_text instead.",
        {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "query": NSTR}),
     fn("read_text", "Read-only. The text of an app's front window or web page, in reading order (headings, "
        "paragraphs, list rows, email bodies, document text), without ids. Use it to read pages, emails and "
        "documents; use get_ui only to find something to click.",
        {"app": {**NSTR, "description": "app name, or null for the frontmost app"},
-        "max_chars": {"type": ["integer", "null"], "description": f"cap on the text returned (default {READ_TEXT_CHARS})"}}),
+        "max_chars": {"type": ["integer", "null"], "description": f"cap on the text returned (default "
+                      f"{READ_TEXT_CHARS}, at most {READ_TEXT_MAX}); null unless the default wasn't enough"}}),
     fn("press", "Press a button/link/checkbox/tab by its [id] from the last get_ui.",
        {"id": {"type": "integer"}, "intent": INTENT}),
     fn("highlight", "Draw a labelled box around an element [id] from the last get_ui, to show the user where "
@@ -95,7 +99,7 @@ TOOLS = [
     # raw input
     fn("key", "Press a key combo in the frontmost app, e.g. 'cmd+n', 'cmd+shift+t', 'return', 'escape'.",
        {"combo": {"type": "string"}, "intent": INTENT}),
-    fn("type_text", "Type text at the current keyboard focus.", {"text": {"type": "string"}}),
+    fn("type_text", "Type text at the current keyboard focus (the UI list's focus: line).", {"text": {"type": "string"}}),
     fn("media_key", "Press the keyboard's media key: pauses/resumes/skips whatever is playing (YouTube in any "
        "browser, Spotify, Music). play_pause toggles. Prefer this over finding a Pause button.",
        {"key": {"type": "string", "enum": ["play_pause", "next", "previous"]}}),
@@ -115,13 +119,21 @@ TOOLS = [
         "followup_task": {**NSTR, "description": "when followup offers a next step: that task as the user would "
                           "ask it, standing on its own, with names instead of pronouns (\"Open Magnus Carlsen's "
                           "latest game on chess.com\"). null otherwise."}}),
-    fn("use_screen", "Hand the task to the screenshot route. Only when no CLI/AppleScript/menu/accessibility route "
-       "works (canvas apps, games, custom-drawn UIs) or you're stuck after a few tries.",
+    fn("look", "See the screen once: one screenshot of an app's front window, as an image. Only when get_ui "
+       "can't find what you need (a canvas, an odd custom widget). At most 3 per task. Then click_at, and go "
+       "back to get_ui / read_text / type_text.",
+       {"question": {"type": "string", "description": "what you are looking for, e.g. 'where is the Save button?'"},
+        "app": {**NSTR, "description": "app name, or null for the frontmost app"}}),
+    fn("click_at", "Click a point of the latest look's screenshot, in that image's pixels.",
+       {"x": {"type": "integer"}, "y": {"type": "integer"}, "intent": INTENT}),
+    fn("use_screen", "Hand the whole task to the screenshot route. Last resort: after 3 looks, or when the task "
+       "is visual by nature (drawing, a game, judging how something looks).",
        {"reason": {"type": "string"},
         "progress": {"type": "string", "description": "what is already done, so the screen agent continues from there"}}),
 ]
 
-PLANNER_PROMPT = """You control a Mac with exact, deterministic tools. You cannot see the screen.
+PLANNER_PROMPT = """You control a Mac with exact, deterministic tools. You work without seeing the screen;
+`look` shows it to you once when the tools can't find something.
 
 Speed matters: every reply costs seconds. Each turn you get the current UI as a numbered list, so act on
 #ids directly (no need to call get_ui first). Put ALL the actions you are confident about in ONE reply,
@@ -135,7 +147,8 @@ Before touching any UI, ask yourself: can a command do this directly? Choose the
 2. Menu-bar commands: list_menus (query to filter), then press_menu, or use the shortcut it shows with key.
 3. Accessibility tree: get_ui (query to filter), then press / fill by [id]. Ids only last until the next get_ui.
 4. key / type_text into the frontmost app.
-5. use_screen as the last resort.
+5. look (one screenshot) + click_at, only when get_ui can't find what you need; then back to 3 and 4.
+6. use_screen as the last resort: after 3 looks, or for tasks that are visual by nature.
 
 Useful deep links (may vary by macOS version; fall back to open_app "System Settings"):
   x-apple.systempreferences:com.apple.wifi-settings-extension
@@ -177,6 +190,19 @@ known and certain. null for routine tasks (volume, dark mode, opening apps, medi
 about their private data beyond what they asked to see. If the user said they had a few things for you
 but named only this one, followup is "What's next?" (followup_task null).
 
+Typing into a new box: after pressing Reply, Reply all, Forward, Compose, New message, Comment or a similar
+button, the new box is usually focused already. The UI list you get next starts with a focus: line; when
+it shows the box (e.g. "focus: [1] textarea 'Message Body'"), type with type_text and finish with done in
+the same reply. Don't search for the box.
+
+Drafts: never press Send, Post or Submit unless the user asked to send. A typed draft is a finished draft:
+Gmail and most mail apps save it by themselves. Write the reply as the user would (their words when they
+gave them), short, in plain text.
+
+Can't find it: if get_ui (with a query, then without) doesn't show what you need, use look once and
+click_at on what you see, then go back to get_ui / read_text / type_text. At most 3 looks per task. Don't
+hand over with use_screen just because one lookup failed.
+
 Reading: use read_text for pages, emails and documents (it returns the text in reading order), not
 get_ui; get_ui is for finding things to click. A list view (inbox, search results, a folder) often holds
 enough already (sender, subject, a snippet): read it once and answer from it; open single items only
@@ -205,10 +231,10 @@ Rules:
 
 
 READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "read_text", "wait",
-             "use_screen", "highlight", "clear_highlights", "tell_user"}
+             "use_screen", "highlight", "clear_highlights", "tell_user", "look"}
 NO_ASK = READ_ONLY | {"open_app", "open_url", "media_key"}   # never prompt for these (unless risky)
-UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut"}
-QUIET = {"get_ui", "read_text", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait"}  # no status pill
+UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut", "click_at"}
+QUIET = {"get_ui", "read_text", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait", "look"}  # no status pill
 BY_ELEMENT = {"press", "fill", "highlight"}  # take an [id] from the latest UI list
 # Where the agent itself runs: never read their windows (they can hold secrets, e.g. a .env in an editor).
 TERMINAL_APPS = {"Terminal", "iTerm2", "Code", "Visual Studio Code", "Cursor", "Warp", "Ghostty",
@@ -268,7 +294,7 @@ def execute_tool(name: str, a: dict, ax) -> tuple[bool, str]:
         return True, ax.snapshot(a.get("app"), a.get("query"))
     if name == "read_text":
         limit = int(a.get("max_chars") or READ_TEXT_CHARS)
-        return True, ax.read_text(a.get("app"), max(500, min(limit, 20000)), skip_apps=TERMINAL_APPS)
+        return True, ax.read_text(a.get("app"), max(500, min(limit, READ_TEXT_MAX)), skip_apps=TERMINAL_APPS)
     if name == "press":
         return True, ax.press(int(a["id"]))
     if name == "highlight":

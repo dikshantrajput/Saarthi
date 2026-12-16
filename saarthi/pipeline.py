@@ -26,6 +26,12 @@ def _verdict(args, io) -> str:
     return io.ask_verdict() if getattr(args, "review", False) else ""
 
 
+def replayable(stats: dict) -> bool:
+    """A recipe replays steps by element name. A click at a point of a screenshot can't be
+    replayed safely (the window moves), so a run that used click_at isn't saved."""
+    return not stats.get("clicks_at")
+
+
 def quick_route(task: str, args) -> str | None:
     """"rules" or "recipe" when the task will most likely finish in about a second with no AI,
     so there's no point saying "On it." first. None: it goes to the AI."""
@@ -210,7 +216,7 @@ def run_task(task: str, args, io) -> dict:
     # stops working deletes itself on the next try, and --forget removes one by hand.
     confirmed = summary["verdict"] == "y" if getattr(args, "review", False) else True
     # A run that answered a question isn't saved: replaying its steps can't answer it again.
-    if (confirmed and route == "planner" and outcome == "finished"
+    if (confirmed and route == "planner" and outcome == "finished" and replayable(stats)
             and stats.get("steps") and not args.no_recipes and not summary["answer"]):
         book.save(task, stats["steps"])
         io.say(f"Saved as a recipe ({len(stats['steps'])} steps): the same task will replay with no AI. "

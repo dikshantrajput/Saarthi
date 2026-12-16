@@ -19,6 +19,25 @@ def img_b64(img: Image.Image) -> str:
     return base64.standard_b64encode(buf.getvalue()).decode()
 
 
+def shot_to_points(xy, shot_size: tuple[int, int], region: tuple[float, float, float, float]) -> tuple[float, float]:
+    """A point in a screenshot the model saw -> global screen points (what pyautogui clicks).
+
+    shot_size: the image the model saw (after downscaling). region: what it shows, in points
+    (x, y, w, h); x and y can be negative on a display left of or above the main one. The
+    capture's pixel density (2x on Retina) doesn't matter: the image was resized from it."""
+    sw, sh = shot_size
+    x = min(max(xy[0], 0), sw - 1)
+    y = min(max(xy[1], 0), sh - 1)
+    rx, ry, rw, rh = region
+    return rx + x * rw / sw, ry + y * rh / sh
+
+
+def fit(w: float, h: float, long_edge: int) -> tuple[int, int]:
+    """(w, h) scaled down so the long edge is at most long_edge (never scaled up)."""
+    scale = min(1.0, long_edge / max(w, h))
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
 class Screen:
     """Maps between the screenshot the model sees and pyautogui's logical points.
 
@@ -31,9 +50,7 @@ class Screen:
         import mss
         import pyautogui
         self.logical_w, self.logical_h = pyautogui.size()
-        scale = min(1.0, target_long_edge / max(self.logical_w, self.logical_h))
-        self.shot_w = round(self.logical_w * scale)
-        self.shot_h = round(self.logical_h * scale)
+        self.shot_w, self.shot_h = fit(self.logical_w, self.logical_h, target_long_edge)
         # Claude computer toolset limits: 2576 px long edge, 4784 visual tokens (28 px tiles)
         tokens = math.ceil(self.shot_w / 28) * math.ceil(self.shot_h / 28)
         if max(self.shot_w, self.shot_h) > 2576 or tokens > 4784:
@@ -73,9 +90,7 @@ class Screen:
         return crop.resize((max(1, round(crop.width * f)), max(1, round(crop.height * f))), Image.LANCZOS)
 
     def to_logical(self, xy: list[int]) -> tuple[float, float]:
-        x = min(max(xy[0], 0), self.shot_w - 1)
-        y = min(max(xy[1], 0), self.shot_h - 1)
-        return x * self.logical_w / self.shot_w, y * self.logical_h / self.shot_h
+        return shot_to_points(xy, (self.shot_w, self.shot_h), (0, 0, self.logical_w, self.logical_h))
 
     def to_shot(self, x: float, y: float) -> tuple[int, int]:
         return round(x * self.shot_w / self.logical_w), round(y * self.shot_h / self.logical_h)

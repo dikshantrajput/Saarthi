@@ -41,6 +41,8 @@ def risk_reason(name: str, a: dict, label_of=None) -> str:
         label = label_of(int(a.get("id", -1)))
         if is_risky_label(label):
             return f"element {label!r} looks destructive"
+    if name == "click_at" and is_risky_label(a.get("intent", "")):
+        return "click looks destructive"
     if name == "key" and RISKY_KEYS.search(a.get("combo", "")):
         return "delete key combo"
     if name == "open_url" and re.match(r"^\s*(file|javascript):", a.get("url", ""), re.I):

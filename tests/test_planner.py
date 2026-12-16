@@ -8,6 +8,13 @@ from fakes import ARGS, FakeAX, FakeClient, Log, SilentIO, call
 from saarthi import planner
 
 
+def latest(request) -> list:
+    """The items this loop added since the model's last reply (the request carries the whole conversation)."""
+    items = request["input"]
+    last_model = max((i for i, it in enumerate(items) if not isinstance(it, dict)), default=-1)
+    return items[last_model + 1:]
+
+
 @mock.patch("saarthi.planner.time.sleep", lambda s: None)
 @mock.patch("saarthi.planner.fx.status", lambda *a, **k: None)
 class PlannerLoop(unittest.TestCase):
@@ -45,7 +52,9 @@ class PlannerLoop(unittest.TestCase):
 
     def test_ui_list_is_attached_up_front(self):
         _, client, _ = self.run_planner([[call("done", 1, summary="x")]])
-        self.assertIn("[1] button 'Compose'", client.requests[0]["input"][0]["content"])
+        first = client.requests[0]["input"]
+        self.assertEqual(first[0]["content"], "t")
+        self.assertIn("[1] button 'Compose'", first[1]["content"])
 
     def test_failure_skips_rest_of_batch(self):
         (outcome, text, _), client, ax = self.run_planner([
@@ -53,7 +62,7 @@ class PlannerLoop(unittest.TestCase):
             [call("done", 4, summary="recovered")],
         ])
         self.assertEqual(ax.pressed, [])                     # nothing after the failure ran
-        outs = [i["output"] for i in client.requests[1]["input"] if i.get("type") == "function_call_output"]
+        outs = [i["output"] for i in latest(client.requests[1]) if i.get("type") == "function_call_output"]
         self.assertTrue(outs[0].startswith("ERROR"))
         self.assertTrue(all("earlier action" in o for o in outs[1:]))
         self.assertEqual((outcome, text), ("finished", "recovered"))
@@ -63,7 +72,7 @@ class PlannerLoop(unittest.TestCase):
             [call("press", 1, id=99)],                       # fails -> UI re-attached
             [call("done", 2, summary="x")],
         ])
-        ui_msgs = [i["content"] for i in client.requests[1]["input"] if i.get("role") == "user"]
+        ui_msgs = [i["content"] for i in latest(client.requests[1]) if i.get("role") == "user"]
         self.assertEqual(ui_msgs, [planner.UI_UNCHANGED])     # same list as the first turn: not re-sent
 
     def test_risky_press_asks_even_in_auto_and_rejection_stops(self):
@@ -100,8 +109,8 @@ class PlannerLoop(unittest.TestCase):
                              [call("done", 2, summary="x", answer="- one")]])
         planner.run_planner("read it", args, Log(), io=io, client=client, ax=ax)
         self.assertEqual(io.intents, [])
-        self.assertEqual(ax.read, [(None, 20000)])           # capped
-        outs = [i["output"] for i in client.requests[1]["input"] if i.get("type") == "function_call_output"]
+        self.assertEqual(ax.read, [(None, 8000)])            # capped
+        outs = [i["output"] for i in latest(client.requests[1]) if i.get("type") == "function_call_output"]
         self.assertIn("Q3 report", outs[0])
 
     def test_question_without_answer_warns_once_and_does_not_loop(self):

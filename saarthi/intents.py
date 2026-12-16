@@ -113,6 +113,10 @@ def describe(name: str, a: dict, label_of=None) -> str:
         s = MEDIA.get(a.get("key", ""), "Press a media key")
     elif name == "highlight":
         s = "Highlight something on the screen"
+    elif name == "look":
+        s = "Look at the screen"
+    elif name == "click_at":
+        s = "Click on the screen"
     else:
         s = f"Run {name.replace('_', ' ')}"
     return as_question(s)
@@ -219,4 +223,6 @@ def progress(name: str, a: dict, label_of=None) -> str:
         return f"Searching your files for {_q(a.get('query', ''))}"
     if name == "use_screen":
         return "Switching to screenshots"
+    if name == "look":
+        return "Looking at the screen"
     return progressive(describe(name, a, label_of))
