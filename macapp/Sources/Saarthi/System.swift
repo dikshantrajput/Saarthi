@@ -27,6 +27,21 @@ enum Permissions {
         open(screenPane)
     }
 
+    /// After a rebuild with a new signature, System Settings keeps showing the old Saarthi entry
+    /// as on, but it no longer matches this copy. Removing Saarthi's entries (only Saarthi's) lets
+    /// the next grant stick. Same as `tccutil reset Accessibility dev.saarthi.app` in Terminal.
+    static func resetStaleEntries() {
+        let id = Bundle.main.bundleIdentifier ?? "dev.saarthi.app"
+        for service in ["Accessibility", "ScreenCapture"] {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            p.arguments = ["reset", service, id]
+            try? p.run()
+            p.waitUntilExit()
+        }
+        requestAccessibility()
+    }
+
     static func open(_ url: String) {
         if let u = URL(string: url) { NSWorkspace.shared.open(u) }
     }

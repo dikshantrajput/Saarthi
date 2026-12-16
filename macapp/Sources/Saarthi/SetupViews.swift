@@ -52,6 +52,14 @@ struct OnboardingView: View {
                           detail: "Needed for anything beyond fixed phrases like \"volume 30\". Stored in your Keychain.",
                           button: "Add key in Settings", action: openSettings)
 
+            if !perms.accessibility || !perms.screenRecording {
+                HStack(alignment: .top) {
+                    Text("Already turned on in System Settings but still not ticked here? The entry is from an "
+                         + "older copy of Saarthi. Reset it, then turn Saarthi on again.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Reset", action: Permissions.resetStaleEntries).controlSize(.small)
+                }
+            }
             GroupBox {
                 HStack {
                     Text("What the engine sees:").font(.caption)
