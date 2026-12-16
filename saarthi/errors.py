@@ -74,6 +74,28 @@ def friendly(e: BaseException, model: str | None = None) -> str:
     return f"{name}: {msg[:300]}"
 
 
+# ---- Accessibility permission that is missing or stale ------------------------------------- #
+
+APP_AX_PERMISSION_HELP = ("Saarthi lost Accessibility permission (it is missing or stale, e.g. after a rebuild). "
+                          "Re-add it: System Settings > Privacy & Security > Accessibility, remove Saarthi with "
+                          "the minus button, add it again, then reopen Saarthi.")
+AX_PERMISSION_HELP = ("Accessibility permission is missing or stale for the app running saarthi. Re-add it: "
+                      "System Settings > Privacy & Security > Accessibility, remove your terminal app (or VS "
+                      "Code) with the minus button, add it again, then quit and reopen that app.")
+
+
+def accessibility_help() -> str:
+    return APP_AX_PERMISSION_HELP if in_app() else AX_PERMISSION_HELP
+
+
+class AXPermissionError(FatalError):
+    """macOS refuses accessibility calls (kAXErrorAPIDisabled), or every app stopped answering."""
+
+    def __init__(self, detail: str = ""):
+        super().__init__(accessibility_help())
+        self.detail = detail
+
+
 def screen_recording_allowed() -> bool:
     """Without Screen Recording permission macOS returns screenshots with only the wallpaper,
     and the model would click blindly. Checks without prompting."""

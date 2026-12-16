@@ -115,8 +115,8 @@ def permissions() -> dict:
     """What this process is allowed to do. The app compares it with its own view: macOS credits
     a child process's permissions to the app that started it."""
     from saarthi.errors import screen_recording_allowed
-    from saarthi.keyboard import accessibility_trusted
-    return {"accessibility": accessibility_trusted(), "screen_recording": screen_recording_allowed()}
+    from saarthi.keyboard import accessibility_works
+    return {"accessibility": accessibility_works(), "screen_recording": screen_recording_allowed()}
 
 
 def restart_overlay() -> None:

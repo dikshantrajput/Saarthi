@@ -567,11 +567,11 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Logged out {auth.revoke_all()} device(s).")
         return
 
-    from saarthi.keyboard import accessibility_trusted
+    from saarthi.errors import accessibility_help
+    from saarthi.keyboard import accessibility_works
     from saarthi.pipeline import quick_route, run_task
-    if not accessibility_trusted():
-        print("WARNING: Accessibility permission is missing for this terminal app, so clicks and keys\n"
-              "won't work. System Settings > Privacy & Security > Accessibility.\n")
+    if not accessibility_works():
+        print(f"WARNING: {accessibility_help()}\n")
 
     try:
         bind_host, ts, name = resolve_network(args.lan, args.tailscale, args.allow_user)

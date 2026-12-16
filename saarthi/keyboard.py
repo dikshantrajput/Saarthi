@@ -84,11 +84,23 @@ def accessibility_trusted() -> bool:
     return bool(ax.AXIsProcessTrusted())
 
 
+def accessibility_works() -> bool:
+    """A real probe, not just AXIsProcessTrusted: read the frontmost app's windows. After an ad-hoc
+    rebuild macOS can report the app as trusted while refusing every call (a stale grant)."""
+    if not accessibility_trusted():
+        return False
+    try:
+        from saarthi.accessibility import AX
+        return AX().probe_front()
+    except Exception:
+        return True  # can't tell (no PyObjC): don't block
+
+
 def require_accessibility() -> None:
     """macOS silently drops synthetic clicks/keys unless the app running Python
     (Terminal, iTerm, VS Code...) has Accessibility permission. Fail loudly instead."""
+    from saarthi.errors import accessibility_help, in_app
     if not accessibility_trusted():
-        from saarthi.errors import in_app
         if in_app():
             sys.exit("Accessibility permission is missing for Saarthi, so clicks and keys would be ignored. "
                      "Open Saarthi's setup screen (menu-bar icon) and turn it on.")
@@ -97,3 +109,5 @@ def require_accessibility() -> None:
             "System Settings -> Privacy & Security -> Accessibility: turn on the app you run this from\n"
             "(Terminal / iTerm / Visual Studio Code), then quit and reopen that app and try again."
         )
+    if not accessibility_works():
+        sys.exit(accessibility_help())

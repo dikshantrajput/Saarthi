@@ -8,7 +8,22 @@ import ServiceManagement
 /// Accessibility and Screen Recording, checked for this app. The engine is a child process, so
 /// macOS credits its clicks and screenshots to this app: granting them here is all it needs.
 enum Permissions {
-    static var accessibility: Bool { AXIsProcessTrusted() }
+    /// Trusted AND answering. After an ad-hoc rebuild macOS can still call the app trusted while it
+    /// refuses every accessibility call (a stale grant), so this reads Finder's windows to be sure.
+    static var accessibility: Bool { AXIsProcessTrusted() && accessibilityAnswers }
+    /// Listed as allowed, but macOS refuses the calls: the entry must be removed and added again.
+    static var accessibilityStale: Bool { AXIsProcessTrusted() && !accessibilityAnswers }
+    static let staleAccessibilityText = "Saarthi lost Accessibility permission — re-add it in System Settings "
+        + "(remove Saarthi from the list, add it again, then reopen Saarthi)."
+
+    private static var accessibilityAnswers: Bool {
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+        else { return true }  // can't tell
+        var value: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(finder.processIdentifier),
+                                                kAXWindowsAttribute as CFString, &value)
+        return err != .apiDisabled && err != .cannotComplete
+    }
     static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
 
     static let accessibilityPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"

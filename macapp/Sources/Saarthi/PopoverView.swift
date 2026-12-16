@@ -141,7 +141,8 @@ struct PopoverView: View {
         }
         if !perms.accessibility {
             Banner(color: .orange, icon: "hand.raised",
-                   text: "Saarthi needs Accessibility permission to click and type for you.",
+                   text: Permissions.accessibilityStale ? Permissions.staleAccessibilityText
+                       : "Saarthi needs Accessibility permission to click and type for you.",
                    button: "Set up", action: actions.openSetup)
         }
         if engine.state == .ready && !engine.hasKey {
