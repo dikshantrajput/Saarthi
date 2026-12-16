@@ -122,7 +122,9 @@ first time a task uses them. Click **Allow**.
 
 ## Using it
 
-- **Open:** press **⌥Space**, or click the menu-bar icon. Right-click the icon for a menu.
+- **Open:** press **⌥Space**, or click the pony's head in the menu bar. Right-click it for a menu.
+  A dot on the head shows its state: blue while working, orange when it's waiting for your answer,
+  red after an error.
 - **Run a task:** type it and press Return. The popover closes so the agent works on the app that
   was in front. A small strip at the top right shows progress and has a **Stop** button. That strip
   never takes keyboard focus, so it can't catch the agent's keystrokes.

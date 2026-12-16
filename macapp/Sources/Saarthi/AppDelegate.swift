@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = statusItem.button {
-            b.image = icon("cursorarrow.rays")
+            b.image = menuBarIcon(dot: nil)
+            b.toolTip = "Saarthi (\(settings.hotKeyLabel))"
             b.target = self
             b.action = #selector(statusClicked(_:))
             b.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -51,8 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         registerHotKey()
 
         engine.onAsk = { [weak self] _ in self?.showPopover() }
-        engine.$running.combineLatest(engine.$pending).receive(on: RunLoop.main)
-            .sink { [weak self] running, pending in self?.updateIndicators(running: running, asking: !pending.isEmpty) }
+        engine.$running.combineLatest(engine.$pending, engine.$mascot).receive(on: RunLoop.main)
+            .sink { [weak self] running, pending, mascot in
+                self?.updateIndicators(running: running, asking: !pending.isEmpty, error: mascot == .error)
+            }
             .store(in: &bag)
 
         // A newly granted permission: start a fresh engine (when idle) so it sees it too.
@@ -101,9 +104,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     // MARK: status item and popover
 
-    private func icon(_ name: String) -> NSImage? {
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Saarthi")
-        img?.isTemplate = true
+    /// The pony's head (Mascot/menubar.png, cropped from the idle pose), with a coloured dot for
+    /// what it's doing: blue working, orange waiting for you, red after an error.
+    private func menuBarIcon(dot: NSColor?) -> NSImage? {
+        let size = NSSize(width: 22, height: 22)
+        guard let url = Bundle.main.url(forResource: "menubar", withExtension: "png", subdirectory: "Mascot"),
+              let head = NSImage(contentsOf: url) else {
+            let img = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "Saarthi")
+            img?.isTemplate = true
+            return img
+        }
+        let img = NSImage(size: size, flipped: false) { rect in
+            head.draw(in: rect)
+            if let dot {
+                let d = NSRect(x: rect.maxX - 8, y: 0, width: 8, height: 8)
+                NSColor.white.setFill(); NSBezierPath(ovalIn: d.insetBy(dx: -1, dy: -1)).fill()
+                dot.setFill(); NSBezierPath(ovalIn: d).fill()
+            }
+            return true
+        }
+        img.accessibilityDescription = "Saarthi"
         return img
     }
 
@@ -150,8 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if !ownWindowsOpen { NSApp.hide(nil) }
     }
 
-    private func updateIndicators(running: Bool, asking: Bool) {
-        statusItem.button?.image = icon(asking ? "exclamationmark.bubble" : (running ? "cursorarrow.click.2" : "cursorarrow.rays"))
+    private func updateIndicators(running: Bool, asking: Bool, error: Bool) {
+        statusItem.button?.image = menuBarIcon(dot: asking ? .systemOrange : (running ? .systemBlue : (error ? .systemRed : nil)))
         if running { showHUD() } else { hud?.orderOut(nil) }
     }
 
