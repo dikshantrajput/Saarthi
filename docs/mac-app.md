@@ -2,7 +2,7 @@
 
 Saarthi is a menu-bar app around the same engine the `saarthi "task"` command uses. It has:
 - a task box with a shortcut (default **⌥Space**): tap it to open, hold it to talk
-- a live log
+- a result card with the answer, and the steps taken in plain words
 - approval cards
 - a big **Stop** button
 
@@ -131,7 +131,24 @@ first time a task uses them. Click **Allow**.
 - **Run a task:** type it and press Return. The popover closes so the agent works on the app that
   was in front. A small strip at the top right shows progress and has a **Stop** button. That strip
   never takes keyboard focus, so it can't catch the agent's keystrokes.
-- **Approvals:** when a step needs your OK, the popover opens with a card:
+- **Steps:** while a task runs, the popover (and the floating strip) shows its steps in plain words,
+  "Searching Gmail for is:unread", "Reading the first email", with a spinner on the current one and
+  ✓ or ✗ when it ends. "Thinking…" means a model call is deciding the next step. The exact tool calls,
+  `[ai N]` timings and engine messages are under **Details**.
+- **Result card:** when a task ends, a card above the steps shows how it went, and stays until the
+  next task:
+  - **A question** ("read my first 3 unread emails and tell me") shows the answer itself, as a short
+    list. A long answer makes the popover taller, up to a limit, then scrolls. The window button opens
+    it in a window of its own.
+  - **Copy** puts the answer (or the summary) on the clipboard. **Speak** reads all of it aloud, even
+    when spoken replies are muted.
+  - **An error** says what went wrong in plain words, with one thing to try.
+  - A receipt at the bottom: the route (rules, saved recipe, planner, screen), the time, model calls,
+    and "no screenshots" when none were taken.
+- **The pony** follows the task: thinking between steps, running while a step runs, pause sign while it
+  waits for your answer, a check mark when done, a warning sign after a failure.
+- **Approvals:** when a step needs your OK, the popover opens with a card at the top, above everything
+  else:
   - **Allow** runs the step.
   - **Reject** with a reason tells the AI why, and it tries another way.
   - **Reject** with no reason stops the task.

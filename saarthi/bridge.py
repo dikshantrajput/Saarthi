@@ -18,13 +18,17 @@ Commands (app -> stdin):
   {"cmd": "status"}                                   permissions, key, running task, remote
   {"cmd": "quit"}
 
-Events (stdout -> app): every EventBus event (log, confirm, verdict, answered, task_start,
+Events (stdout -> app): every EventBus event (log, step, confirm, verdict, answered, task_start,
 task_end), plus the bridge's own: ready, status, error, remote, pong, heard. Each has a "type".
+A step is one action in plain words for the timeline: {"n", "text", "state"}, state run, then ok or
+fail (also skipped: rejected with a reason; dry: not run in a dry run); "log" lines are the raw detail.
 A confirm carries "intent" (one plain question, e.g. "Send the email to Rahul?") and "spoken";
 task_end carries "spoken" (the result in one sentence) and "spoken_answer" (the answer, shortened
 for reading aloud: up to 3 items, then "The rest is on screen."). Those are the only texts to read
 aloud. task_end's "summary" has route, outcome, final_text (one sentence), answer (markdown, empty
 unless the task asked for information), wall_secs, model_calls, actions, screenshots, verdict.
+When a task didn't finish, task_end also has "problem" and "fix" (errors.explain): what went wrong
+and one thing to try, in plain words.
 
 Only protocol lines go to stdout: anything else the engine or a library prints goes to stderr,
 which the app keeps for its "engine crashed" report. When stdin closes (the app quit or

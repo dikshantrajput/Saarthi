@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private var hud: HUDPanel?
     private var settingsWindow: NSWindow?
+    private var resultWindow: NSWindow?
     private var setupWindow: NSWindow?
     private var hotKey: HotKey!
     private var holdTimer: DispatchWorkItem?   // a press that may turn into push to talk
@@ -45,11 +46,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         actions.openSetup = { [weak self] in self?.showSetup() }
         actions.quit = { NSApp.terminate(nil) }
         actions.handBackFocus = { [weak self] in self?.handBackFocus() }
+        actions.openResult = { [weak self] r in self?.showResultWindow(r) }
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
-        popover.contentViewController = NSHostingController(
+        let host = NSHostingController(
             rootView: PopoverView(engine: engine, settings: settings, perms: perms, voice: voice, actions: actions))
+        host.sizingOptions = [.preferredContentSize]  // the popover grows with a long answer (up to a cap)
+        popover.contentViewController = host
 
         voice.runTask = { [weak self] text, dryRun, byVoice in
             guard let self else { return }
@@ -215,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// clicks, keys and accessibility snapshot go to that app and not to Saarthi.
     private func handBackFocus() {
         popover.performClose(nil)
-        let ownWindowsOpen = [settingsWindow, setupWindow].contains { $0?.isVisible == true }
+        let ownWindowsOpen = [settingsWindow, setupWindow, resultWindow].contains { $0?.isVisible == true }
         if !ownWindowsOpen { NSApp.hide(nil) }
     }
 
@@ -271,6 +275,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false }))
         }
         bringForward(settingsWindow)
+    }
+
+    /// The answer in a window of its own: resizable, stays open while the popover comes and goes.
+    func showResultWindow(_ r: TaskResult) {
+        popover.performClose(nil)
+        let view = ResultWindowView(result: r, speak: { [weak self] in self?.voice.speak($0, asked: true) })
+        if let w = resultWindow {
+            w.contentViewController = NSHostingController(rootView: view)
+        } else {
+            let w = makeWindow("Saarthi: answer", view)
+            w.styleMask.insert(.resizable)
+            w.setContentSize(NSSize(width: 520, height: 560))
+            w.center()
+            resultWindow = w
+        }
+        bringForward(resultWindow)
     }
 
     func showSetup() {

@@ -17,6 +17,7 @@ import time
 from saarthi import overlay_client as fx
 from saarthi.console import ConsoleIO
 from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.intents import progress
 from saarthi.tools import (
     BY_ELEMENT,
     PLANNER_PROMPT,
@@ -44,6 +45,8 @@ def asks_for_information(task: str) -> bool:
 RECORDED = {"run_shell", "run_applescript", "run_shortcut", "open_app", "open_url", "press_menu",
             "press", "fill", "key", "type_text", "wait", "highlight", "clear_highlights", "media_key"}
 UI_UNCHANGED = "Current UI: unchanged since the last list; its ids are still valid."
+# Lookups the model makes for itself: in the raw log ("Details"), not in the step timeline.
+NOT_A_STEP = {"get_ui", "list_menus", "app_dictionary", "list_shortcuts", "wait", "clear_highlights"}
 
 
 def ui_context(ax, limit: int = 60) -> str:
@@ -138,12 +141,16 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                                output="question task finished without an answer")
                 continue
             if c.name == "use_screen":
+                io.step(progress(c.name, a), "ok")
                 io.say(f"    {label_for(c.name, a, ax)}")
                 outputs.append(_out(c.call_id, "Handing over."))
                 stop = ("escalate", f"{a.get('reason', '')}. Progress so far: {a.get('progress', '')}")
                 continue
 
+            label_of = ax.label_of if ax is not None else None
+            shown = c.name not in NOT_A_STEP
             if args.dry_run and c.name not in READ_ONLY:
+                io.step(progress(c.name, a, label_of), "dry")
                 io.say(f"    [dry-run] would run {label_for(c.name, a, ax)}")
                 log.action(route="planner", step=step, action=c.name, input=a, ok=None, output="dry-run")
                 outputs.append(_out(c.call_id, "DRY RUN: not executed. Assume it succeeded and continue."))
@@ -152,6 +159,7 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
             io.checkpoint()
             approved, reason = gate(io, c.name, a, ax)
             if not approved:
+                io.step(progress(c.name, a, label_of), "fail" if reason is None else "skipped")
                 if reason is None:
                     stop = ("rejected", label_for(c.name, a, ax))
                     outputs.append(_out(c.call_id, "User stopped the run."))
@@ -166,11 +174,14 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 target = dict(app=getattr(ax, "cache_app", "") or None, label=ax.label_of(int(a.get("id", -1))))
             if c.name not in QUIET:
                 fx.status(label_for(c.name, a, ax)[:110])
+            n = io.step(progress(c.name, a, label_of)) if shown else None
             a0 = time.time()
             try:
                 ok, out = execute_tool(c.name, a, ax)
             except Exception as e:  # report back so the model can adapt
                 ok, out = False, f"{type(e).__name__}: {e}"
+            if n is not None:
+                io.step(progress(c.name, a, label_of), "ok" if ok else "fail", n)
             if c.name == "get_ui":
                 last_ui = ""  # the model now holds that list's ids, so never answer "unchanged"
             if c.name in UI_CHANGING:

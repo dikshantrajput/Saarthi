@@ -64,6 +64,7 @@ class RemoteIO:
         self._pending: dict[str, _Pending] = {}
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
+        self._step_ids = itertools.count(1)
 
     # ---- the ConsoleIO interface ----------------------------------------- #
 
@@ -71,6 +72,13 @@ class RemoteIO:
         if self.echo:
             print(text)
         self.bus.publish("log", text=text)
+
+    def step(self, text: str, state: str = "run", n: int | None = None) -> int:
+        """A step for the timeline: {"type": "step", "n", "text", "state"} (see ConsoleIO.step)."""
+        if n is None:
+            n = next(self._step_ids)
+        self.bus.publish("step", n=n, text=text, state=state)
+        return n
 
     def checkpoint(self) -> None:
         if self.stop_event.is_set():
@@ -216,8 +224,11 @@ class Runner:
         finally:
             keep = ("route", "outcome", "final_text", "answer", "verdict", "wall_secs", "model_calls", "actions",
                     "screenshots")
+            from saarthi.errors import explain
+            problem, fix = explain(summary.get("outcome") or "", summary.get("final_text") or "")
             self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
-                             spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""))
+                             spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""),
+                             problem=problem, fix=fix)
             self.task = None
 
     def stop(self) -> bool:

@@ -7,6 +7,7 @@ same error and cost more."""
 from __future__ import annotations
 
 import os
+import re
 
 API_TIMEOUT = float(os.environ.get("SAARTHI_API_TIMEOUT", "90"))  # seconds per model call
 API_RETRIES = 3  # the SDK retries connection errors, 408/409/429 and 5xx with backoff
@@ -95,3 +96,34 @@ def screen_permission_help() -> str:
 SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for the app running saarthi, so screenshots "
                           "would show only the wallpaper. System Settings > Privacy & Security > Screen & System "
                           "Audio Recording: turn on your terminal app (or Python), then restart that app.")
+
+
+# ---- a task that didn't finish, in plain words with one thing to try ------------------------ #
+
+def split_fix(text: str) -> tuple[str, str]:
+    """friendly() messages end with what to do: 'Can't reach OpenAI. Check the internet.' ->
+    ('Can't reach OpenAI.', 'Check the internet.'). One sentence: no fix in it."""
+    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z(])", (text or "").strip())
+    if len(parts) > 1:
+        return " ".join(parts[:-1]), parts[-1]
+    return (text or "").strip(), ""
+
+
+def explain(outcome: str, text: str) -> tuple[str, str]:
+    """(problem, fix) for the end of a task; both empty when there is nothing to explain."""
+    if outcome == "error":
+        problem, fix = split_fix(text or "Something went wrong.")
+        if not fix:
+            fix = ("Try again. If it keeps happening, check the engine log (Settings > Engine)." if in_app()
+                   else "Try again. If it keeps happening, check the run's actions.jsonl.")
+        return problem, fix
+    if outcome == "max_steps":
+        return "I ran out of steps before finishing.", "Try a smaller task, or say which app to use."
+    if outcome == "escalate":
+        return ("This needs the screenshot route, which was off for this task.",
+                "Unlock the Mac (or allow the screen route) and try again.")
+    if outcome == "failed":
+        return (f"A step failed: {text}" if text else "A step failed."), "Try again: the AI will plan it fresh."
+    if outcome == "rejected":
+        return "Stopped at your answer to an approval.", ""
+    return "", ""

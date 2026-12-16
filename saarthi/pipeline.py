@@ -48,7 +48,11 @@ def run_task(task: str, args, io) -> dict:
             if args.dry_run:
                 io.say(f"[rules] [dry-run] would {rule.label}  (no AI)")
                 return dict(task=task, route="rules", outcome="dry-run", final_text=rule.label)
+            from saarthi.intents import progressive
+            step_text = progressive(rule.label[:1].upper() + rule.label[1:])
+            n = io.step(step_text)
             ok, msg = rule.run()
+            io.step(step_text, "ok" if ok else "fail", n)
             ms = (time.time() - started) * 1000
             io.say(f"[rules] {'done' if ok else 'failed'}: {msg}  ({ms:.0f} ms, no AI)")
             if ok or not rule.fallthrough_on_fail:
@@ -118,6 +122,7 @@ def run_task(task: str, args, io) -> dict:
         if args.dry_run:
             _say_answer(io, stats.get("answer", ""))
             io.say("[dry-run] nothing was changed; not recorded.")
+            log.close()
             return dict(task=task, route="planner", outcome="dry-run", final_text=text,
                         answer=stats.get("answer", ""), wall_secs=round(time.time() - started, 1),
                         model_calls=stats.get("model_calls", 0), actions=stats.get("actions", 0), screenshots=0)
@@ -139,6 +144,7 @@ def run_task(task: str, args, io) -> dict:
             outcome, text = "error", screen_permission_help()
             io.say(f"[screen] {text}")
         else:
+            n = io.step("Working on the screen with screenshots")
             try:
                 outcome, text, screen_stats = run_screen(handoff, args, log, io)
             except KeyboardInterrupt:
@@ -147,6 +153,7 @@ def run_task(task: str, args, io) -> dict:
             except Exception as e:
                 outcome, text = "error", friendly(e, screen_model)
                 io.say(f"[screen] error: {text}")
+            io.step("Working on the screen with screenshots", "ok" if outcome == "finished" else "fail", n)
             io.say(f"[screen] {outcome}: {_stats_line(screen_stats)}")
 
     # summary -------------------------------------------------------------- #

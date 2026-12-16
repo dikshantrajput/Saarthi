@@ -48,10 +48,15 @@ final class Engine: ObservableObject {
     @Published var banner: String?  // last task error, in plain words
     @Published private(set) var mascot: MascotState = .idle
     private var mascotRevert: DispatchWorkItem?
+    /// The running (or last) task's steps in plain words, for the timeline.
+    @Published private(set) var steps: [StepItem] = []
+    /// How the last task ended. Kept until the next task starts.
+    @Published private(set) var result: TaskResult?
+    private var taskDryRun = false
 
     /// Called when a new card arrives, so the app can show the popover.
     var onAsk: ((PendingAsk) -> Void)?
-    var onTaskEnd: (() -> Void)?
+    var onTaskEnd: ((TaskResult) -> Void)?
     /// What the engine made of an utterance (the "heard" event).
     var onHeard: (([String: Any]) -> Void)?
     /// A short sentence worth saying aloud (an approval question, the result, an error), and
@@ -376,33 +381,43 @@ final class Engine: ObservableObject {
             updateStatus(ev)
         case "log":
             appendLog(ev["text"] as? String ?? "")
-            // Each line is a step being taken: fly forward, then back to thinking.
-            if running && pending.isEmpty && stopRequestedAt == nil { setMascot(.working, for: 2.5, then: .thinking) }
+        case "step":
+            let n = (ev["n"] as? NSNumber)?.intValue ?? 0
+            let st = StepItem.State(rawValue: ev["state"] as? String ?? "") ?? .ok
+            let text = ev["text"] as? String ?? ""
+            if let i = steps.firstIndex(where: { $0.id == n }) {
+                steps[i].state = st
+                if !text.isEmpty { steps[i].text = text }
+            } else {
+                steps.append(StepItem(id: n, text: text, state: st))
+            }
+            // Acting while a step runs; thinking between steps (a model call is deciding the next one).
+            if running && pending.isEmpty && stopRequestedAt == nil { setMascot(st == .run ? .working : .thinking) }
         case "task_start":
             running = true
             task = ev["task"] as? String
             stopRequestedAt = nil
-            let dry = (ev["dry_run"] as? Bool) == true ? "  (dry run)" : ""
-            appendLog("▶ \(task ?? "")\(dry)", .task)
+            steps = []
+            result = nil
+            banner = nil
+            taskDryRun = (ev["dry_run"] as? Bool) == true
+            appendLog("▶ \(task ?? "")\(taskDryRun ? "  (dry run)" : "")", .task)
             setMascot(.thinking)
         case "task_end":
             running = false
             stopRequestedAt = nil
             pending.removeAll()
-            let s = ev["summary"] as? [String: Any] ?? [:]
-            let outcome = s["outcome"] as? String ?? "done"
-            let text = s["final_text"] as? String ?? ""
-            appendLog("■ \(outcome)\(text.isEmpty ? "" : ": \(text)")", outcome == "error" ? .error : .done)
-            if outcome == "error" { banner = text }
-            if let said = ev["spoken"] as? String, !said.isEmpty { onSpeak?(said, taskByVoice) }
+            let r = TaskResult(event: ev, dryRun: taskDryRun)
+            // A step still marked as running when the task ended didn't finish.
+            for i in steps.indices where steps[i].state == .run { steps[i].state = r.finished ? .ok : .fail }
+            appendLog("■ \(r.outcome)\(r.summary.isEmpty ? "" : ": \(r.summary)")", r.failed ? .error : .done)
+            if !r.answer.isEmpty { appendLog(r.answer, .done) }
+            result = r
+            if !r.spoken.isEmpty { onSpeak?(r.spoken, taskByVoice) }
             taskByVoice = false
-            switch outcome {
-            case "finished", "dry-run": setMascot(.done, for: 5)
-            case "stopped", "aborted": setMascot(.idle)
-            default: setMascot(.error, for: 8)  // error, max_steps, failed...
-            }
+            if r.finished { setMascot(.done, for: 5) } else if r.stopped { setMascot(.idle) } else { setMascot(.error, for: 8) }
             task = nil
-            onTaskEnd?()
+            onTaskEnd?(r)
             if restartWhenIdle { restart() }
         case "confirm", "verdict":
             let ask = PendingAsk(id: ev["pending"] as? String ?? "", kind: type,

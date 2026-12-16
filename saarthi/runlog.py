@@ -72,4 +72,7 @@ class RunLog:
         self.flush_markers()
         (self.dir / "summary.json").write_text(json.dumps(summary, indent=2))
         record(self.root, summary, self.dir.name)
+        self.close()
+
+    def close(self) -> None:
         self._actions.close()

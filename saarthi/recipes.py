@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from saarthi import overlay_client as fx
+from saarthi.intents import progress
 from saarthi.tools import BY_ELEMENT, QUIET, UI_CHANGING, execute_tool, gate, label_for
 
 
@@ -71,18 +72,24 @@ def replay(steps: list[dict], io, ax, log, dry_run: bool = False) -> tuple[str, 
                 a["id"] = _resolve(ax, s["target"])
         except Exception as e:
             return "failed", f"step {n} ({name} {s['target'].get('label')!r}): {e}"
+        text = progress(name, a, ax.label_of if ax is not None else None)
         if dry_run:
+            io.step(text, "dry")
             io.say(f"    [dry-run] would run {label_for(name, a, ax)}")
             continue
         approved, _ = gate(io, name, a, ax)
         if not approved:
+            io.step(text, "fail")
             return "rejected", label_for(name, a, ax)
         if name not in QUIET:
             fx.status(("recipe: " + label_for(name, a, ax))[:110])
+        k = io.step(text) if name not in QUIET else None
         try:
             ok, out = execute_tool(name, a, ax)
         except Exception as e:
             ok, out = False, f"{type(e).__name__}: {e}"
+        if k is not None:
+            io.step(text, "ok" if ok else "fail", k)
         log.action(route="recipe", step=n, action=name, input=a, ok=ok, output=out[:300])
         if not ok:
             return "failed", f"step {n} ({name}): {out}"

@@ -48,7 +48,12 @@ def _url_intent(url: str) -> str:
     if scheme in ("http", "https"):
         host = p.netloc.removeprefix("www.")
         if "mail.google.com" in host:
-            return "Open a Gmail draft"
+            if "view=cm" in p.query:
+                return "Open a Gmail draft"
+            m = re.search(r"#search/([^/]+)", u)
+            if m:
+                return f"Search Gmail for {unquote(m.group(1)).replace('+', ' ')}"
+            return "Open Gmail"
         if "calendar.google.com" in host:
             return "Open a Google Calendar event draft"
         return f"Open {host or 'a web page'}"
@@ -135,3 +140,53 @@ def describe_screen(name: str, inp: dict) -> str:
     else:
         s = f"Do a screen action ({name.replace('_', ' ')})"
     return as_question(s)
+
+
+# ---- the same step as progress, for a timeline: "Opening your unread emails" ----------------- #
+
+VERBS = set("""open send read run press type choose move find start play skip go highlight make create delete
+check search close set turn save copy add reply write get show click select switch mute unmute pause resume
+stop change rename empty archive mark download upload install quit launch look list fill enter paste scroll
+draft compose attach share schedule book call join lock unlock sign log put take use edit update remove clear
+connect disconnect enable disable raise lower increase decrease toggle focus return accept decline sort filter
+count summarize print export import convert zoom expand collapse hide minimize maximize restart refresh reload
+navigate visit watch listen note remind answer pick apply confirm cancel approve reject control""".split())
+_DOUBLE = {"run", "stop", "get", "set", "put", "shut", "skip", "plan", "tap", "drop", "pin", "begin", "log", "sign"}
+
+
+def _gerund(verb: str) -> str:
+    low = verb.lower()
+    if low == "sign":
+        g = "signing"
+    elif low == "log":
+        g = "logging"
+    elif low in _DOUBLE:
+        g = low + low[-1] + "ing"
+    elif low.endswith("ie"):
+        g = low[:-2] + "ying"
+    elif low.endswith("e") and not low.endswith(("ee", "ye", "oe")):
+        g = low[:-1] + "ing"
+    else:
+        g = low + "ing"
+    return g.capitalize() if verb[:1].isupper() else g
+
+
+def progressive(sentence: str) -> str:
+    """'Open your unread emails?' -> 'Opening your unread emails'. Unknown first words stay as they are."""
+    s = re.sub(r"\s+", " ", sentence or "").strip().rstrip("?.!")
+    first, _, rest = s.partition(" ")
+    if first.lower() in VERBS:
+        s = _gerund(first) + (" " + rest if rest else "")
+    return s
+
+
+def progress(name: str, a: dict, label_of=None) -> str:
+    """One planner tool call as a step in plain words. Uses the planner's own `intent` when it
+    wrote one ("Read the first email" -> "Reading the first email"), templates otherwise."""
+    if name == "read_text":
+        return f"Reading the text in {a.get('app') or 'the front window'}"
+    if name == "find_files":
+        return f"Searching your files for {_q(a.get('query', ''))}"
+    if name == "use_screen":
+        return "Switching to screenshots"
+    return progressive(describe(name, a, label_of))

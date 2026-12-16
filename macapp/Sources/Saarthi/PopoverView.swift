@@ -6,6 +6,7 @@ struct AppActions {
     var openSetup: () -> Void = {}
     var quit: () -> Void = {}
     var handBackFocus: () -> Void = {}  // close the popover so the agent works on the app it should
+    var openResult: (TaskResult) -> Void = { _ in }  // the answer in a window of its own
 }
 
 struct PopoverView: View {
@@ -15,24 +16,47 @@ struct PopoverView: View {
     @ObservedObject var voice: VoiceController
     let actions: AppActions
     @FocusState private var focused: Bool
+    @AppStorage("showDetails") private var showDetails = false
 
+    /// Top to bottom: approvals (never scrolled away), the task box, how the last task ended, the
+    /// steps in plain words, and the raw log under Details. The popover takes its height from
+    /// this content; only the answer, the steps and the log scroll, each inside its own box.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             banners
-            if !engine.pending.isEmpty {
-                ForEach(engine.pending) { ask in
-                    AskCard(ask: ask, engine: engine, hotKey: settings.holdToTalk ? settings.hotKeyLabel : nil,
-                            afterAnswer: { if engine.running { actions.handBackFocus() } })
-                }
+            ForEach(engine.pending) { ask in
+                AskCard(ask: ask, engine: engine, hotKey: settings.holdToTalk ? settings.hotKeyLabel : nil,
+                        afterAnswer: { if engine.running { actions.handBackFocus() } })
             }
             taskField
-            LogView(lines: engine.log)
-            stopButton
+            if let r = engine.result, !engine.running {
+                ResultCard(result: r, speak: { voice.speak($0, asked: true) }, openWindow: { actions.openResult(r) })
+            }
+            activity
+            if engine.running { stopButton }
         }
         .padding(14)
-        .frame(width: 440, height: 580)
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear { focused = true }
+    }
+
+    private var activity: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if engine.running || !engine.steps.isEmpty {
+                TimelineList(steps: engine.steps, running: engine.running, waiting: !engine.pending.isEmpty,
+                             stopping: engine.stopRequestedAt != nil)
+            } else if engine.result == nil {
+                Text("Answers and the steps taken show up here.").font(.caption).foregroundStyle(.secondary)
+            }
+            DisclosureGroup(isExpanded: $showDetails) {
+                LogView(lines: engine.log).frame(height: 190)
+            } label: {
+                Text("Details").font(.caption).foregroundStyle(.secondary)
+            }
+            .help("The exact tool calls, model timings and engine messages")
+        }
     }
 
     private var header: some View {
@@ -345,7 +369,10 @@ struct HUDView: View {
         switch voice.phase {
         case .listening: return "🎤 Listening… say “stop” to stop"
         case .transcribing: return "🎤 …"
-        case .idle: return voice.feedback ?? engine.log.last?.text ?? ""
+        case .idle:
+            if let f = voice.feedback { return f }
+            if let step = engine.steps.last(where: { $0.state == .run }) { return step.text }
+            return engine.stopRequestedAt != nil ? "Stopping before the next step…" : "Thinking…"
         }
     }
 

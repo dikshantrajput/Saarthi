@@ -58,7 +58,8 @@ Run `saarthi --help` for every option.
 
 `scripts/build_app.sh` builds **Saarthi** (`dist/Saarthi.app` and `dist/Saarthi.dmg`), a menu-bar app on this engine with
 - a hotkey (⌥Space)
-- a live log
+- a result card: the answer, Copy and Speak, errors with one fix, and a receipt (route, time, model calls)
+- the steps in plain words ("Reading the first email"), with the raw log under Details
 - approval cards
 - a Stop button
 

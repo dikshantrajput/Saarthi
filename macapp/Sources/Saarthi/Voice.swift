@@ -391,9 +391,12 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         if byVoice || settings.speakMode == "always" { speak(text) }
     }
 
-    func speak(_ text: String) {
+    /// Says a short text. `asked`: the person pressed a Speak button, which works even when
+    /// spoken replies are muted.
+    func speak(_ text: String, asked: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !settings.voiceMuted, !t.isEmpty, phase != .listening else { return }
+        guard asked || !settings.voiceMuted, !t.isEmpty, phase != .listening else { return }
+        if asked { synth.stopSpeaking(at: .immediate) }
         let u = AVSpeechUtterance(string: t)
         u.voice = Self.voice(for: t)
         synth.speak(u)
