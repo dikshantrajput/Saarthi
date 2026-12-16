@@ -50,6 +50,35 @@
     </section>
     <p id="live-error" class="card live-error" hidden></p>
 
+    <!-- the conversation so far: earlier tasks from this phone, the Mac and live voice; newest at the bottom -->
+    <section id="thread" class="card thread" hidden>
+      <div class="row space">
+        <h3>Earlier in this conversation</h3>
+        <button type="button" id="thread-clear" class="link" title="Forget earlier tasks: follow-ups won't refer to them">New conversation</button>
+      </div>
+      <ol id="thread-list"></ol>
+    </section>
+
+    <!-- how the last task ended; stays until the next one starts -->
+    <section id="result" class="card result" hidden>
+      <div class="row space top">
+        <h3 id="result-title"></h3>
+        <div class="result-buttons">
+          <button type="button" id="result-copy" class="link icon" title="Copy">⧉</button>
+          <button type="button" id="result-speak" class="link icon" title="Read it aloud">🔈</button>
+        </div>
+      </div>
+      <p id="result-resolved" class="resolved" hidden></p>
+      <div id="result-answer" class="answer"></div>
+      <!-- one useful line after the task; an offer can be accepted with a tap, or "yes" on the mic -->
+      <div id="result-followup" class="followup row space" hidden>
+        <span id="result-followup-text"></span>
+        <button type="button" id="result-followup-yes" hidden>Yes, do it</button>
+      </div>
+      <p id="result-fix" class="fix" hidden></p>
+      <p id="result-receipt" class="muted"></p>
+    </section>
+
     <form id="task-form" class="card">
       <textarea id="task" rows="3" placeholder="What should your Mac do?" enterkeyhint="send"></textarea>
       <div class="row">
@@ -67,30 +96,12 @@
         <button type="submit" id="run" class="primary">Run</button>
       </div>
       <p id="mic-note" class="muted" hidden></p>
+      <p id="task-resolved" class="resolved" hidden></p>
     </form>
 
     <button id="stop" class="stop" hidden>■ STOP</button>
 
     <section id="prompts"></section>
-
-    <!-- how the last task ended; stays until the next one starts -->
-    <section id="result" class="card result" hidden>
-      <div class="row space top">
-        <h3 id="result-title"></h3>
-        <div class="result-buttons">
-          <button type="button" id="result-copy" class="link icon" title="Copy">⧉</button>
-          <button type="button" id="result-speak" class="link icon" title="Read it aloud">🔈</button>
-        </div>
-      </div>
-      <div id="result-answer" class="answer"></div>
-      <!-- one useful line after the task; an offer can be accepted with a tap, or "yes" on the mic -->
-      <div id="result-followup" class="followup row space" hidden>
-        <span id="result-followup-text"></span>
-        <button type="button" id="result-followup-yes" hidden>Yes, do it</button>
-      </div>
-      <p id="result-fix" class="fix" hidden></p>
-      <p id="result-receipt" class="muted"></p>
-    </section>
 
     <section class="card">
       <div class="row space">
@@ -139,6 +150,26 @@
       </label>
       <span id="version" class="muted"></span>
     </footer>
+
+    <!-- what Saarthi keeps: the conversation (memory only) and facts you asked it to remember -->
+    <details id="memory-box" class="card">
+      <summary><h3>Memory</h3></summary>
+      <div class="row space">
+        <span id="conv-state" class="muted">No conversation</span>
+        <button type="button" id="conv-clear" class="secondary">New conversation</button>
+      </div>
+      <p class="muted">Follow-ups like "do it for me" or "reply to the second one" use the last few tasks from
+        this phone, the Mac and live voice. Kept in memory only; it ends after 30 minutes without a task.</p>
+      <h4>Remembered facts</h4>
+      <ol id="memory-list"></ol>
+      <p id="memory-empty" class="muted">Nothing yet. Say "remember that Rahul is rahul@example.com", or add one here.</p>
+      <form id="memory-form" class="row">
+        <input id="memory-new" autocomplete="off" placeholder="e.g. My manager is Priya">
+        <button type="submit" class="secondary">Add</button>
+      </form>
+      <p id="memory-msg" class="muted" hidden></p>
+      <p class="muted">Only what you ask it to remember, never passwords, codes or card numbers. Stored on the Mac.</p>
+    </details>
   </main>
 
   <template id="confirm-tpl">

@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = { running: false, prompts: new Map(), live: null, shotUrl: null, es: null, steps: new Map(),
-  result: null, dryRun: false, findings: [], viaVoice: false, offer: null };
+  result: null, dryRun: false, findings: [], viaVoice: false, offer: null, turns: [], memoryOn: false };
 
 async function api(path, body) {
   const opts = body === undefined
@@ -209,15 +209,87 @@ function showResult(ev) {
   card.className = `card result ${kind}`;
   $("result-title").textContent = `${kind === "failed" ? "⚠ " : kind === "finished" ? "✓ " : ""}${title}`;
   renderMarkdown(answer, $("result-answer"));
+  $("result-resolved").hidden = !s.resolved_task;
+  $("result-resolved").textContent = s.resolved_task ? `“${ev.task}” → ${s.resolved_task}` : "";
   $("result-fix").hidden = !(kind === "failed" && ev.fix);
   $("result-fix").textContent = ev.fix ? `Try: ${ev.fix}` : "";
   $("result-receipt").textContent = receipt(s);
   const f = kind === "finished" ? ev.followup : null;
   $("result-followup").hidden = !(f && f.text);
-  $("result-followup-text").textContent = f && f.text ? f.text : "";
+  // a clarifying question already shown as the answer: just the button
+  $("result-followup-text").textContent = f && f.text && f.text !== answer ? f.text : "";
   $("result-followup-yes").hidden = !(f && f.task);
   state.offer = f && f.task ? f.task : null;
   card.hidden = false;
+}
+
+// ---- the conversation (saarthi/conversation.py) and remembered facts (saarthi/memory.py) ------
+
+function renderThread() {
+  let turns = state.turns || [];
+  const r = state.result;
+  // the last turn is the result card's task: the thread shows the ones before it
+  if (r && !state.running && turns.length && turns[turns.length - 1].said === r.ev.task) turns = turns.slice(0, -1);
+  const ol = $("thread-list");
+  ol.textContent = "";
+  for (const t of turns) {
+    const li = document.createElement("li");
+    const said = document.createElement("span");
+    said.className = "said";
+    said.textContent = `${(t.via || "").startsWith("phone") ? "" : "💻 "}“${t.said}”`;
+    li.appendChild(said);
+    if (t.resolved && t.resolved !== t.said) {
+      const m = document.createElement("span");
+      m.className = "meant";
+      m.textContent = `→ ${t.resolved}`;
+      li.appendChild(m);
+    }
+    const reply = (plainMarkdown(t.answer || "").split("\n").find((x) => x.trim()) || t.final_text || "").trim();
+    if (reply) {
+      const p = document.createElement("span");
+      p.className = "reply";
+      p.textContent = reply;
+      li.appendChild(p);
+    }
+    ol.appendChild(li);
+  }
+  $("thread").hidden = !(state.turns || []).length;
+  $("thread-list").hidden = !turns.length;
+  $("thread-clear").disabled = state.running;
+  ol.scrollTop = ol.scrollHeight;
+  const n = (state.turns || []).length;
+  $("conv-state").textContent = n ? `${n} recent task${n === 1 ? "" : "s"}` : "No conversation";
+  $("conv-clear").disabled = !n || state.running;
+}
+
+function renderMemory(facts, result) {
+  if (facts !== undefined) state.memoryOn = facts !== null;
+  $("memory-form").hidden = !state.memoryOn;
+  const ol = $("memory-list");
+  ol.textContent = "";
+  for (const f of facts || []) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = f.text;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "link";
+    del.textContent = "forget";
+    del.onclick = async () => {
+      const r = await api("/api/memory", { op: "remove", id: f.id });
+      if (r.status === 200) renderMemory(r.data.facts, r.data.result);
+    };
+    li.append(span, del);
+    ol.appendChild(li);
+  }
+  $("memory-empty").hidden = !!(facts || []).length || !state.memoryOn;
+  $("memory-msg").hidden = !(result && result.message);
+  $("memory-msg").textContent = result && result.message ? result.message : "";
+}
+
+async function newConversation() {
+  const r = await api("/api/conversation", { clear: true });
+  if (r.status === 200) { state.turns = r.data.turns || []; renderThread(); }
 }
 
 // ---- what Saarthi says while it works (saarthi/narrator.py) -----------------------------------
@@ -294,6 +366,7 @@ function onEvent(ev) {
       clearSteps();
       state.findings = [];
       $("result").hidden = true;
+      $("task-resolved").hidden = true;
       if (fresh(ev)) stopSpeaking();  // whatever was being said is out of date
       log(`▶ ${ev.task}${ev.dry_run ? "  (dry run)" : ""}`, "task");
       break;
@@ -305,8 +378,23 @@ function onEvent(ev) {
       for (const id of [...state.prompts.keys()]) removePrompt(id);
       for (const li of state.steps.values()) if (li.className === "run") li.className = outcomeOf(s) === "finished" ? "ok" : "fail";
       showResult(ev);  // the narrator's "say" (kind final) is what gets said
+      $("task-resolved").hidden = true;
+      renderThread();
       break;
     }
+    case "resolved":
+      if (state.running && ev.text) {
+        $("task-resolved").textContent = `→ ${ev.text}`;
+        $("task-resolved").hidden = false;
+      }
+      break;
+    case "conversation":
+      state.turns = ev.turns || [];
+      renderThread();
+      break;
+    case "memory":
+      renderMemory(ev.facts, ev.result);
+      break;
     case "confirm":
     case "verdict": addPrompt(ev); break;
     case "tell": onTell(ev); break;
@@ -598,6 +686,9 @@ async function start() {
   if (!s.live_view) { $("live").disabled = true; $("screen-note").textContent = "Live view is turned off on the Mac."; }
   setMac(s);
   setRunning(s.running);
+  state.turns = s.conversation || [];
+  renderThread();
+  renderMemory(s.memory);
   setupMic(s);
   if (window.setupLive) window.setupLive(s);
   connect();
@@ -650,6 +741,18 @@ $("stop").onclick = async () => {
   setTimeout(() => { $("stop").textContent = "■ STOP"; }, 1500);
 };
 $("live").onchange = (e) => setLive(e.target.checked);
+$("thread-clear").onclick = newConversation;
+$("conv-clear").onclick = newConversation;
+$("memory-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("memory-new").value.trim();
+  if (!text) return;
+  const r = await api("/api/memory", { op: "add", text });
+  if (r.status === 200) {
+    renderMemory(r.data.facts, r.data.result);
+    if (r.data.result && r.data.result.ok) $("memory-new").value = "";
+  }
+};
 $("clear").onclick = () => { $("log").textContent = ""; clearSteps(); $("steps-empty").hidden = false; };
 $("talk-level").onchange = (e) => api("/api/narrator", { level: e.target.value });
 $("followups").onchange = (e) => api("/api/narrator", { followups: e.target.value });

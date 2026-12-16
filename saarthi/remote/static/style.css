@@ -116,3 +116,14 @@ select { font: inherit; background: #0c0d10; color: var(--text); border: 1px sol
 /* one useful line after a task: an offer ("Want me to…?") or a fact */
 .followup { gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(127, 127, 127, 0.25); }
 .followup span { flex: 1; }
+
+/* the conversation thread and memory */
+.thread ol { list-style: none; margin: 0; padding: 0; max-height: 11rem; overflow-y: auto; }
+.thread li { padding: .3rem 0; border-bottom: 1px solid rgba(127,127,127,.15); }
+.thread li:last-child { border-bottom: 0; }
+.thread .said { display: block; }
+.thread .meant, .thread .reply, .resolved { display: block; font-size: .85em; opacity: .7; }
+#memory-box summary h3 { display: inline; }
+#memory-list { padding-left: 1.2rem; }
+#memory-list li { display: flex; justify-content: space-between; gap: .5rem; align-items: center; padding: .2rem 0; }
+#memory-form input { flex: 1; }
