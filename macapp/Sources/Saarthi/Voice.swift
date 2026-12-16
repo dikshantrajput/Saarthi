@@ -204,6 +204,8 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
 
     /// Run a task the same way the Run button does (hand focus back, then run). Set by the app delegate.
     var runTask: ((_ text: String, _ dryRun: Bool) -> Void)?
+    /// A live call is on: it does the talking and listening, so push to talk and these spoken replies stay quiet.
+    var isLive: () -> Bool = { false }
 
     private let settings: AppSettings
     private let engine: Engine
@@ -238,6 +240,10 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
 
     func startListening() {
         guard phase == .idle else { return }
+        if isLive() {
+            show("You're live: just talk.")
+            return
+        }
         synth.stopSpeaking(at: .immediate)  // don't record our own voice
         cancelCountdown()
         // Without these keys in Info.plist macOS kills the app on first mic use (e.g. a `swift build` binary).
@@ -390,11 +396,12 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     // MARK: speaking
 
     private func speakImportant(_ text: String) {
-        if SpeechPolicy.important(mode: settings.speakMode) { speak(text) }
+        if SpeechPolicy.important(mode: settings.speakMode) && !isLive() { speak(text) }
     }
 
     /// A task ended: say the answer or reply, an error, or (after a long task) the summary. See SpeechPolicy.
     func taskEnded(_ r: TaskResult) {
+        guard !isLive() else { return }  // the live voice says the result
         if let text = SpeechPolicy.atTaskEnd(r, mode: settings.speakMode) { speak(text) }
     }
 

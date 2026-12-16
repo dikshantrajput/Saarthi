@@ -1,4 +1,6 @@
+import AVFoundation
 import AppKit
+import Carbon
 import SwiftUI
 
 /// Polls the two permissions while something is watching, so the status updates without a restart.
@@ -129,6 +131,7 @@ struct SettingsView: View {
     @ObservedObject var engine: Engine
     @ObservedObject var voice: VoiceController
     let reRegisterHotKey: () -> Bool
+    let reRegisterLiveHotKey: () -> Bool
 
     var body: some View {
         TabView {
@@ -137,6 +140,8 @@ struct SettingsView: View {
                 .tabItem { Label("Shortcut", systemImage: "keyboard") }
             VoiceTab(settings: settings, engine: engine, voice: voice)
                 .tabItem { Label("Voice", systemImage: "mic") }
+            LiveTab(settings: settings, engine: engine, reRegister: reRegisterLiveHotKey)
+                .tabItem { Label("Live", systemImage: "waveform") }
             RemoteTab(settings: settings, engine: engine).tabItem { Label("Phone", systemImage: "iphone") }
             EngineTab(engine: engine).tabItem { Label("Engine", systemImage: "cpu") }
         }
@@ -210,26 +215,44 @@ struct GeneralTab: View {
 struct ShortcutTab: View {
     @ObservedObject var settings: AppSettings
     let reRegister: () -> Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Open Saarthi from anywhere with:").font(.headline)
+            ShortcutField(code: $settings.hotKeyCode, mods: $settings.hotKeyMods, label: $settings.hotKeyLabel,
+                          reset: (49, UInt32(optionKey), "⌥Space"), reRegister: reRegister)
+            Text("Hold it to talk (push to talk). Live voice has its own shortcut: Settings > Live.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding()
+    }
+}
+
+/// Shows a shortcut and records a new one. Esc cancels; one of ⌘ ⌥ ⌃ is required.
+struct ShortcutField: View {
+    @Binding var code: UInt32
+    @Binding var mods: UInt32
+    @Binding var label: String
+    let reset: (UInt32, UInt32, String)
+    let reRegister: () -> Bool
     @State private var recording = false
     @State private var monitor: Any?
     @State private var message = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Open Saarthi from anywhere with:").font(.headline)
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(recording ? "Press the new shortcut…" : settings.hotKeyLabel)
+                Text(recording ? "Press the new shortcut…" : label)
                     .font(.system(size: 20, weight: .medium, design: .rounded))
                     .frame(minWidth: 180).padding(8)
                     .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 Button(recording ? "Cancel" : "Change…") { recording ? stopRecording() : startRecording() }
-                Button("Reset to ⌥Space") { save(code: 49, mods: UInt32(0x0800), label: "⌥Space") }
+                Button("Reset to \(reset.2)") { save(code: reset.0, mods: reset.1, label: reset.2) }
             }
-            Text(message).font(.caption).foregroundStyle(.secondary)
-            Text("Use at least one of ⌘ ⌥ ⌃. Esc cancels.").font(.caption).foregroundStyle(.secondary)
-            Spacer()
+            Text(message.isEmpty ? "Use at least one of ⌘ ⌥ ⌃. Esc cancels." : message)
+                .font(.caption).foregroundStyle(.secondary)
         }
-        .padding()
         .onDisappear(perform: stopRecording)
     }
 
@@ -256,18 +279,97 @@ struct ShortcutTab: View {
         recording = false
     }
 
-    private func save(code: UInt32, mods: UInt32, label: String) {
-        let old = (settings.hotKeyCode, settings.hotKeyMods, settings.hotKeyLabel)
-        settings.hotKeyCode = code
-        settings.hotKeyMods = mods
-        settings.hotKeyLabel = label
+    private func save(code newCode: UInt32, mods newMods: UInt32, label newLabel: String) {
+        let old = (code, mods, label)
+        (code, mods, label) = (newCode, newMods, newLabel)
         if reRegister() {
             message = "Saved."
         } else {
-            message = "\(label) is taken by another app. Kept \(old.2)."
-            (settings.hotKeyCode, settings.hotKeyMods, settings.hotKeyLabel) = old
+            message = "\(newLabel) is taken (by another app or Saarthi's other shortcut). Kept \(old.2)."
+            (code, mods, label) = old
             _ = reRegister()
         }
+    }
+}
+
+/// Live voice: model, voice, daily cap, shortcut, and what it costs and keeps.
+struct LiveTab: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var engine: Engine
+    let reRegister: () -> Bool
+    @State private var previewing = false
+    @State private var previewError = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Model", selection: $settings.liveModel) {
+                    ForEach(AppSettings.liveModels, id: \.0) { m in Text(m.1).tag(m.0) }
+                }
+                HStack {
+                    Picker("Voice", selection: $settings.liveVoice) {
+                        ForEach(AppSettings.liveVoices, id: \.self) { v in
+                            Text(v.capitalized + (v == "marin" ? " (default)" : "")).tag(v)
+                        }
+                    }
+                    Button(previewing ? "Playing…" : "Preview") { preview() }
+                        .disabled(previewing || engine.state != .ready || !engine.hasKey)
+                }
+                if !previewError.isEmpty { Text(previewError).font(.caption).foregroundStyle(.orange) }
+                Stepper(value: $settings.liveCapMinutes, in: 5...240, step: 5) {
+                    Text("Daily limit: \(Int(settings.liveCapMinutes)) minutes")
+                }
+                Text("At the limit Saarthi says goodbye and hangs up; push to talk keeps working. The Mac and the "
+                     + "phone share the limit, and only one live call runs at a time.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("Live voice") }
+            .onChange(of: settings.liveModel) { _ in engine.sendLiveSettings() }
+            .onChange(of: settings.liveVoice) { _ in engine.sendLiveSettings() }
+            .onChange(of: settings.liveCapMinutes) { _ in engine.sendLiveSettings() }
+
+            Section {
+                ShortcutField(code: $settings.liveHotKeyCode, mods: $settings.liveHotKeyMods,
+                              label: $settings.liveHotKeyLabel,
+                              reset: (49, UInt32(optionKey | shiftKey), "⌥⇧Space"), reRegister: reRegister)
+                Text("Press it to start a call, again to hang up. Or click Live in the popover.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("Shortcut") }
+
+            Section {
+                Text("The microphone is open only during a call: the floating pill and macOS's mic indicator show "
+                     + "it. Nothing is recorded to disk; the transcript stays in the popover until the next call. "
+                     + "Your speech goes to OpenAI. Risky steps (send, delete…) always need a click or tap: saying "
+                     + "\u{201C}yes\u{201D} can't approve them. Interrupting Saarthi only stops its voice; say "
+                     + "\u{201C}stop\u{201D} or \u{201C}cancel\u{201D} to stop a task.")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+            } header: { Text("Privacy and safety") }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func preview() {
+        previewing = true
+        previewError = ""
+        engine.request(["cmd": "voice_preview", "voice": settings.liveVoice], timeout: 40) { r in
+            if let b64 = r["wav"] as? String, let data = Data(base64Encoded: b64), Preview.play(data) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Preview.duration) { previewing = false }
+            } else {
+                previewing = false
+                previewError = r["error"] as? String ?? "Couldn't play the preview."
+            }
+        }
+    }
+}
+
+/// Keeps the preview's player alive while it plays.
+enum Preview {
+    private static var player: AVAudioPlayer?
+    static var duration: Double { player?.duration ?? 0 }
+
+    static func play(_ data: Data) -> Bool {
+        guard let p = try? AVAudioPlayer(data: data) else { return false }
+        player = p
+        return p.play()
     }
 }
 

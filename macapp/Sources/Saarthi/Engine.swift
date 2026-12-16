@@ -67,6 +67,14 @@ final class Engine: ObservableObject {
     var onStopRequested: (() -> Void)?
     /// The engine (re)started: anything it was transcribing is lost.
     var onEngineStart: (() -> Void)?
+    /// Live voice: "live" (a call started or ended, here or on the phone) and "live_note" events.
+    var onLive: (([String: Any]) -> Void)?
+    /// The engine process went away (crash, restart, quit).
+    var onEngineExit: (() -> Void)?
+    /// A task waiting its turn (live voice: "do this next").
+    @Published private(set) var queued: String?
+    private var acks: [String: ([String: Any]) -> Void] = [:]
+    private var nextRef = 0
 
     private let settings: AppSettings
     private var proc: Process?
@@ -194,6 +202,8 @@ final class Engine: ObservableObject {
             p.waitUntilExit()
             DispatchQueue.main.async {
                 self.proc = nil
+                self.failAcks("Saarthi's engine restarted.")
+                self.onEngineExit?()
                 self.resetRunState()
                 self.state = .stopped
                 self.start()
@@ -262,10 +272,10 @@ final class Engine: ObservableObject {
         if proc == nil { start() }
         let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
                                   "review": settings.review, "model": settings.model, "effort": settings.effort]
-        if state == .ready { send(cmd) } else { queued = cmd }
+        if state == .ready { send(cmd) } else { queuedRun = cmd }
     }
 
-    private var queued: [String: Any]?
+    private var queuedRun: [String: Any]?
 
     func answer(_ ask: PendingAsk, approved: Bool, reason: String = "") {
         send(["cmd": "answer", "pending": ask.id, "approved": approved, "reason": reason])
@@ -308,6 +318,36 @@ final class Engine: ObservableObject {
     }
 
     func refreshStatus() { send(["cmd": "status"]) }
+
+    /// A command answered by an "ack" event (bridge.py): live tool calls and live calls. `done`
+    /// always runs once, on the main thread: with the engine's result, or an error.
+    func request(_ cmd: [String: Any], timeout: Double = 20, _ done: @escaping ([String: Any]) -> Void) {
+        guard state == .ready, proc?.isRunning == true else {
+            done(["ok": false, "error": "Saarthi's engine isn't running."])
+            return
+        }
+        nextRef += 1
+        let ref = "a\(nextRef)"
+        acks[ref] = done
+        var c = cmd
+        c["ref"] = ref
+        send(c)
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
+            if let h = self?.acks.removeValue(forKey: ref) { h(["ok": false, "error": "The engine didn't answer in time."]) }
+        }
+    }
+
+    private func failAcks(_ why: String) {
+        let pending = acks
+        acks.removeAll()
+        for (_, h) in pending { h(["ok": false, "error": why]) }
+    }
+
+    /// The live voice settings, so a call from the phone uses the same model, voice and cap.
+    func sendLiveSettings() {
+        send(["cmd": "live_settings", "model": settings.liveModel, "voice": settings.liveVoice,
+              "cap_minutes": settings.liveCapMinutes, "keywords": settings.voiceWordList])
+    }
 
     func setRemote(on: Bool) {
         let users = settings.remoteAllowUser.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init)
@@ -376,7 +416,8 @@ final class Engine: ObservableObject {
             updateStatus(ev)
             info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
             if settings.remoteOn { setRemote(on: true) }
-            if let q = queued { queued = nil; send(q) }
+            sendLiveSettings()
+            if let q = queuedRun { queuedRun = nil; send(q) }
             onEngineStart?()
         case "status":
             updateStatus(ev)
@@ -443,6 +484,14 @@ final class Engine: ObservableObject {
                 remoteError = err
                 appendLog("Phone remote: \(err)", .error)
             }
+        case "ack":
+            if let ref = ev["ref"] as? String, let h = acks.removeValue(forKey: ref) {
+                h(ev["result"] as? [String: Any] ?? [:])
+            }
+        case "live", "live_note":
+            onLive?(ev)
+        case "queued":
+            queued = ev["task"] as? String
         case "heard":
             let action = ev["action"] as? String ?? ""
             let said = ev["text"] as? String ?? ""
@@ -472,6 +521,8 @@ final class Engine: ObservableObject {
         startTimer?.invalidate()
         proc = nil
         stdinHandle = nil
+        failAcks("Saarthi's engine stopped.")
+        onEngineExit?()
         let wasRunning = running
         resetRunState()
         if expectedExit {
@@ -486,6 +537,7 @@ final class Engine: ObservableObject {
 
     private func resetRunState() {
         running = false
+        queued = nil
         task = nil
         pending.removeAll()
         stopRequestedAt = nil

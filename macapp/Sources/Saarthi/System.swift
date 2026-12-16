@@ -48,31 +48,48 @@ enum Permissions {
 }
 
 /// A system-wide shortcut through Carbon's RegisterEventHotKey, which needs no permission.
-/// It reports both key down and key up, for push to talk (hold) as well as a tap.
+/// It reports both key down and key up, for push to talk (hold) as well as a tap. Each HotKey has
+/// its own id: the app has two (open / push to talk, and live voice).
 final class HotKey {
     private var ref: EventHotKeyRef?
-    private var handlerRef: EventHandlerRef?
-    private static var onPress: (() -> Void)?
-    private static var onRelease: (() -> Void)?
+    private let id: UInt32
+    private let onPress: () -> Void
+    private let onRelease: () -> Void
+    private static var all: [UInt32: HotKey] = [:]
+    private static var handlerRef: EventHandlerRef?
 
-    init(onPress: @escaping () -> Void, onRelease: @escaping () -> Void) {
-        HotKey.onPress = onPress
-        HotKey.onRelease = onRelease
+    init(id: UInt32 = 1, onPress: @escaping () -> Void, onRelease: @escaping () -> Void = {}) {
+        self.id = id
+        self.onPress = onPress
+        self.onRelease = onRelease
+        HotKey.all[id] = self
+        HotKey.installHandler()
+    }
+
+    private static func installHandler() {
+        guard handlerRef == nil else { return }
         var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &hk)
             let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
-            DispatchQueue.main.async { if released { HotKey.onRelease?() } else { HotKey.onPress?() } }
+            let id = hk.id
+            DispatchQueue.main.async {
+                guard let key = HotKey.all[id] else { return }
+                if released { key.onRelease() } else { key.onPress() }
+            }
             return noErr
         }, 2, &specs, nil, &handlerRef)
     }
 
-    /// Returns false when macOS refuses it (another app has that shortcut).
+    /// Returns false when macOS refuses it (another app, or our other shortcut, has it).
     @discardableResult
     func register(keyCode: UInt32, modifiers: UInt32) -> Bool {
         unregister()
-        let id = EventHotKeyID(signature: OSType(0x4D50_4C54), id: 1)  // 'MPLT'
-        return RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr
+        let hid = EventHotKeyID(signature: OSType(0x4D50_4C54), id: id)  // 'MPLT'
+        return RegisterEventHotKey(keyCode, modifiers, hid, GetApplicationEventTarget(), 0, &ref) == noErr
     }
 
     func unregister() {

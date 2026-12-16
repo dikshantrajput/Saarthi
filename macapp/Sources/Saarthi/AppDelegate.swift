@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     let settings = AppSettings.shared
     lazy var engine = Engine(settings: settings)
     lazy var voice = VoiceController(settings: settings, engine: engine)
+    lazy var live = LiveController(settings: settings, engine: engine)
     let perms = PermissionWatch()
 
     private var statusItem: NSStatusItem!
@@ -29,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     private var resultWindow: NSWindow?
     private var setupWindow: NSWindow?
     private var hotKey: HotKey!
+    private var liveHotKey: HotKey!
+    private var pill: HUDPanel?                // the live call's floating pill
     private var holdTimer: DispatchWorkItem?   // a press that may turn into push to talk
     private var talking = false                // push to talk from the shortcut is on
     private var bag = Set<AnyCancellable>()
@@ -54,7 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         popover.animates = false
         popover.delegate = self
         let host = NSHostingController(
-            rootView: PopoverView(engine: engine, settings: settings, perms: perms, voice: voice, actions: actions))
+            rootView: PopoverView(engine: engine, settings: settings, perms: perms, voice: voice, live: live,
+                                  actions: actions))
         host.sizingOptions = [.preferredContentSize]  // the popover grows with a long answer (up to a cap)
         popover.contentViewController = host
 
@@ -71,6 +75,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         hotKey = HotKey(onPress: { [weak self] in self?.hotKeyDown() },
                         onRelease: { [weak self] in self?.hotKeyUp() })
         registerHotKey()
+
+        // Live voice: its own shortcut starts or ends a call; a pill shows it while it lasts.
+        liveHotKey = HotKey(id: 2, onPress: { [weak self] in self?.live.toggle() })
+        registerLiveHotKey()
+        voice.isLive = { [weak self] in self?.live.active ?? false }
+        live.beforeTask = { [weak self] in self?.handBackFocus() }
+        live.say = { [weak self] text in self?.voice.speak(text, asked: true) }
+        live.$phase.map { $0 != .off }.removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak self] on in on ? self?.showPill() : self?.pill?.orderOut(nil) }
+            .store(in: &bag)
+        // Live couldn't start, or stopped by itself: show why, where the way forward is.
+        live.$problem.compactMap { $0 }.receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, !self.live.active, !self.popover.isShown else { return }
+                self.showPopover()
+            }
+            .store(in: &bag)
 
         engine.onAsk = { [weak self] _ in self?.showPopover() }
         engine.$running.combineLatest(engine.$pending, engine.$mascot).receive(on: RunLoop.main)
@@ -90,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        live.hangUp()
         engine.shutdown()
     }
 
@@ -330,6 +352,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         p.orderFrontRegardless()
     }
 
+    // MARK: the live pill
+
+    private func showPill() {
+        if pill == nil {
+            let p = HUDPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 52),
+                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .statusBar
+            p.hidesOnDeactivate = false
+            p.canHide = false
+            p.isMovableByWindowBackground = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            p.contentView = FirstClickHostingView(rootView: LivePillView(
+                live: live, engine: engine, openPopover: { [weak self] in self?.showPopover() }))
+            pill = p
+        }
+        guard let p = pill else { return }
+        p.sharingType = settings.recordingMode ? .readOnly : .none  // out of the model's screenshots
+        if !p.isVisible, let screen = NSScreen.main {
+            let f = screen.visibleFrame  // under the task strip's place, so both fit
+            p.setFrameOrigin(NSPoint(x: f.maxX - 330 - 16, y: f.maxY - 64 - 10 - 52 - 8))
+        }
+        p.orderFrontRegardless()
+    }
+
     // MARK: windows
 
     private func makeWindow<V: View>(_ title: String, _ view: V) -> NSWindow {
@@ -346,7 +395,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         if settingsWindow == nil {
             settingsWindow = makeWindow("Saarthi Settings", SettingsView(
                 settings: settings, engine: engine, voice: voice,
-                reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false }))
+                reRegisterHotKey: { [weak self] in self?.registerHotKey() ?? false },
+                reRegisterLiveHotKey: { [weak self] in self?.registerLiveHotKey() ?? false }))
         }
         bringForward(settingsWindow)
     }
@@ -393,5 +443,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     @discardableResult
     private func registerHotKey() -> Bool {
         hotKey.register(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyMods)
+    }
+
+    @discardableResult
+    private func registerLiveHotKey() -> Bool {
+        if settings.liveHotKeyCode == settings.hotKeyCode && settings.liveHotKeyMods == settings.hotKeyMods { return false }
+        return liveHotKey.register(keyCode: settings.liveHotKeyCode, modifiers: settings.liveHotKeyMods)
     }
 }

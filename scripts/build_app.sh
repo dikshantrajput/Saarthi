@@ -116,7 +116,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Saarthi controls apps like Notes, Mail and System Settings with AppleScript to do the tasks you type.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Saarthi listens only while you hold its shortcut or mic button, so you can say a task, answer a safe approval, or say stop.</string>
+	<string>Saarthi listens only while you hold its shortcut or mic button, or during a live call you start, so you can say a task, answer a safe approval, or say stop. Nothing is recorded to disk.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>If you choose Apple's recognizer in Settings > Voice, Saarthi turns your speech into text on this Mac.</string>
 	<key>NSHumanReadableCopyright</key><string>Saarthi ${VERSION}</string>

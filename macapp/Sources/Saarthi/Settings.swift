@@ -27,9 +27,26 @@ final class AppSettings: ObservableObject {
     @Published var voiceMuted: Bool { didSet { d.set(voiceMuted, forKey: "voiceMuted") } }
     @Published var speakMode: String { didSet { d.set(speakMode, forKey: "speakMode") } }       // smart | always | never
     @Published var voiceRunDelay: Double { didSet { d.set(voiceRunDelay, forKey: "voiceRunDelay") } }
+    // live voice (OpenAI Realtime)
+    @Published var liveModel: String { didSet { d.set(liveModel, forKey: "liveModel") } }
+    @Published var liveVoice: String { didSet { d.set(liveVoice, forKey: "liveVoice") } }
+    @Published var liveCapMinutes: Double { didSet { d.set(liveCapMinutes, forKey: "liveCapMinutes") } }
+    @Published var liveHotKeyCode: UInt32 { didSet { d.set(Int(liveHotKeyCode), forKey: "liveHotKeyCode") } }
+    @Published var liveHotKeyMods: UInt32 { didSet { d.set(Int(liveHotKeyMods), forKey: "liveHotKeyMods") } }
+    @Published var liveHotKeyLabel: String { didSet { d.set(liveHotKeyLabel, forKey: "liveHotKeyLabel") } }
 
     static let defaultModel = "gpt-6.1-terra"
     static let efforts = ["low", "medium", "high"]
+    // Same names and order as saarthi/live.py. Prices: developers.openai.com/api/docs/pricing (Dec 2026).
+    static let liveModels = [("gpt-realtime-2.1-mini", "Standard: gpt-realtime-2.1-mini, about 2–4¢ a minute"),
+                             ("gpt-realtime-2.1", "Better: gpt-realtime-2.1, about 7–12¢ a minute")]
+    static let liveVoices = ["marin", "cedar", "coral", "sage", "shimmer", "ballad", "alloy", "ash", "echo", "verse"]
+
+    /// The names to keep exact (Settings > Voice), as a list.
+    var voiceWordList: [String] {
+        voiceWords.split(whereSeparator: { $0 == "," || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
 
     private init() {
         d.register(defaults: [
@@ -38,6 +55,8 @@ final class AppSettings: ObservableObject {
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
             "voiceMuted": false, "speakMode": "smart", "voiceRunDelay": 3.0,
+            "liveModel": "gpt-realtime-2.1-mini", "liveVoice": "marin", "liveCapMinutes": 30.0,
+            "liveHotKeyCode": kVK_Space, "liveHotKeyMods": optionKey | shiftKey, "liveHotKeyLabel": "⌥⇧Space",
         ])
         model = d.string(forKey: "model") ?? Self.defaultModel
         effort = d.string(forKey: "effort") ?? "low"
@@ -59,6 +78,12 @@ final class AppSettings: ObservableObject {
         let mode = d.string(forKey: "speakMode") ?? "smart"
         speakMode = mode == "voice" ? "smart" : mode  // "voice" (only voice tasks) was the old default
         voiceRunDelay = d.double(forKey: "voiceRunDelay")
+        liveModel = d.string(forKey: "liveModel") ?? "gpt-realtime-2.1-mini"
+        liveVoice = d.string(forKey: "liveVoice") ?? "marin"
+        liveCapMinutes = d.double(forKey: "liveCapMinutes")
+        liveHotKeyCode = UInt32(d.integer(forKey: "liveHotKeyCode"))
+        liveHotKeyMods = UInt32(d.integer(forKey: "liveHotKeyMods"))
+        liveHotKeyLabel = d.string(forKey: "liveHotKeyLabel") ?? "⌥⇧Space"
     }
 }
 

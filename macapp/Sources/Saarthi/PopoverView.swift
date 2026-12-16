@@ -14,6 +14,7 @@ struct PopoverView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var perms: PermissionWatch
     @ObservedObject var voice: VoiceController
+    @ObservedObject var live: LiveController
     let actions: AppActions
     @FocusState private var focused: Bool
     @AppStorage("showDetails") private var showDetails = false
@@ -25,6 +26,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             banners
+            if live.active { LiveSection(live: live) }
             ForEach(engine.pending) { ask in
                 AskCard(ask: ask, engine: engine, hotKey: settings.holdToTalk ? settings.hotKeyLabel : nil,
                         afterAnswer: { if engine.running { actions.handBackFocus() } })
@@ -47,6 +49,10 @@ struct PopoverView: View {
             if engine.running || !engine.steps.isEmpty {
                 TimelineList(steps: engine.steps, running: engine.running, waiting: !engine.pending.isEmpty,
                              stopping: engine.stopRequestedAt != nil)
+                if let next = engine.queued {
+                    Label("Next: \(next)", systemImage: "text.badge.plus").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             } else if engine.result == nil {
                 Text("Answers and the steps taken show up here.").font(.caption).foregroundStyle(.secondary)
             }
@@ -70,6 +76,16 @@ struct PopoverView: View {
                 }
             }
             Spacer()
+            Button(action: { live.toggle() }) {
+                Label(live.active ? "Live" : "Live", systemImage: "waveform")
+                    .foregroundStyle(live.active ? Color.white : Color.accentColor)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(live.active ? Color.accentColor : Color.accentColor.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(engine.state != .ready && !live.active)
+            .help(live.active ? "End the live call (\(settings.liveHotKeyLabel))"
+                  : "Talk with Saarthi: interrupt it, ask follow-ups (\(settings.liveHotKeyLabel)). Costs a few cents a minute.")
             Button(action: {
                 settings.voiceMuted.toggle()
                 if settings.voiceMuted { voice.stopSpeaking() }
@@ -130,6 +146,19 @@ struct PopoverView: View {
             Banner(color: .yellow, icon: "key",
                    text: "No OpenAI API key. Fixed phrases like \"volume 30\" still work; other tasks need a key.",
                    button: "Add key", action: actions.openSettings)
+        }
+        if let p = live.problem, !live.active {
+            switch live.fix {
+            case .settings: Banner(color: .orange, icon: "waveform", text: p, button: "Settings") {
+                live.clearProblem(); actions.openSettings() }
+            case .micSettings: Banner(color: .orange, icon: "mic.slash", text: p, button: "Open Settings") {
+                live.clearProblem(); Permissions.open(Mic.pane) }
+            case .restartEngine: Banner(color: .red, icon: "waveform", text: p, button: "Restart engine") {
+                live.clearProblem(); engine.restart() }
+            case .pushToTalk: Banner(color: .orange, icon: "waveform", text: p + (settings.holdToTalk
+                    ? " Push to talk: hold \(settings.hotKeyLabel)." : ""), button: "OK") { live.clearProblem() }
+            case .none: Banner(color: .secondary, icon: "waveform", text: p, button: "OK") { live.clearProblem() }
+            }
         }
         if let b = engine.banner {
             Banner(color: .red, icon: "exclamationmark.triangle", text: b, button: "Dismiss") { engine.banner = nil }
