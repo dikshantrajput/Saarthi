@@ -30,6 +30,7 @@ def fn(name: str, description: str, props: dict) -> dict:
 NSTR = {"type": ["string", "null"]}
 # A short sentence for the approval card and for speaking it aloud (intents.py). Only on the calls a
 # template can't describe; the rest get templates. Few words: it is written on every such call.
+READ_TEXT_CHARS = 6000  # default cap of read_text; the model can ask for less or more (up to 20000)
 INTENT = {"type": "string", "description": "what this does for the user, under 12 plain words, no code, "
           "e.g. 'Send the email to Rahul with report.pdf attached'"}
 TOOLS = [
@@ -61,8 +62,14 @@ TOOLS = [
         "intent": INTENT}),
     # accessibility tree
     fn("get_ui", "Read-only. List named, visible elements (buttons, links, fields, text) of an app's front window "
-       "from the accessibility tree, numbered [id]. Use query to filter. Call again after the UI changes.",
+       "from the accessibility tree, numbered [id], to find things to press or fill. Use query to filter (it "
+       "keeps the list short). Call again after the UI changes. To read content, use read_text instead.",
        {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "query": NSTR}),
+    fn("read_text", "Read-only. The text of an app's front window or web page, in reading order (headings, "
+       "paragraphs, list rows, email bodies, document text), without ids. Use it to read pages, emails and "
+       "documents; use get_ui only to find something to click.",
+       {"app": {**NSTR, "description": "app name, or null for the frontmost app"},
+        "max_chars": {"type": ["integer", "null"], "description": f"cap on the text returned (default {READ_TEXT_CHARS})"}}),
     fn("press", "Press a button/link/checkbox/tab by its [id] from the last get_ui.",
        {"id": {"type": "integer"}, "intent": INTENT}),
     fn("highlight", "Draw a labelled box around an element [id] from the last get_ui, to show the user where "
@@ -83,7 +90,9 @@ TOOLS = [
        {"key": {"type": "string", "enum": ["play_pause", "next", "previous"]}}),
     fn("wait", "Wait for something to finish loading.", {"seconds": {"type": "number"}}),
     fn("done", "Finish the task. Send it in the SAME reply as your last action(s), not in a separate turn.",
-       {"summary": {"type": "string", "description": "one short sentence saying what you did"}}),
+       {"summary": {"type": "string", "description": "one short sentence saying what you did"},
+        "answer": {**NSTR, "description": "when the task asks for information: the information itself, in short "
+                   "markdown (a list, one line per item). null when the task only does something."}}),
     fn("use_screen", "Hand the task to the screenshot route. Only when no CLI/AppleScript/menu/accessibility route "
        "works (canvas apps, games, custom-drawn UIs) or you're stuck after a few tries.",
        {"reason": {"type": "string"},
@@ -115,13 +124,27 @@ Useful deep links (may vary by macOS version; fall back to open_app "System Sett
   x-apple.systempreferences:com.apple.Notifications-Settings.extension
   x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility
   spotify:search:<query>   mailto:<addr>?subject=<s>   maps://?q=<place>   shortcuts://run-shortcut?name=<name>
+  Gmail unread mail (any Gmail search works the same way):
+    https://mail.google.com/mail/u/0/#search/is%3Aunread
   Gmail draft (opens a filled compose window, does not send):
     https://mail.google.com/mail/?view=cm&fs=1&to=<addr>&su=<url-encoded subject>&body=<url-encoded body>
   Google Calendar event draft:
     https://calendar.google.com/calendar/render?action=TEMPLATE&text=<title>&dates=<YYYYMMDDTHHMMSS>/<YYYYMMDDTHHMMSS>&details=<text>
 
-If the user asks to show, find, point at, or highlight something, don't click it: get_ui, then highlight
+If the user asks to show, point at, or highlight something, don't click it: get_ui, then highlight
 (mark several items if asked). Then say in one sentence what you highlighted.
+
+Questions ("tell me", "what is", "how many", "summarize", "find", "check", "read", "list"): the task is not
+finished until you have answered it. Put the information itself in done's `answer`, in short markdown:
+one line per item, most important first, e.g. for emails "- **Sender**: Subject. One-line gist". The
+`summary` stays one sentence about what you did. For tasks that only do something, answer is null.
+
+Reading: use read_text for pages, emails and documents (it returns the text in reading order), not
+get_ui; get_ui is for finding things to click. A list view (inbox, search results, a folder) often holds
+enough already (sender, subject, a snippet): read it once and answer from it; open single items only
+when the list isn't enough. Prefer a URL that lands straight on what you need (a search URL), then
+wait about 2 seconds and read_text in the same reply. Scriptable apps (Mail, Notes, Calendar, Reminders)
+can usually answer with one run_applescript, with no UI at all.
 
 Rules:
 - Check state with read-only commands when unsure, but don't re-verify obvious successes.
@@ -134,12 +157,15 @@ Rules:
   ("Move report.pdf to the Trash", "Send the email to Rahul"), never the command itself."""
 
 
-READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "wait", "use_screen",
-             "highlight", "clear_highlights"}
+READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "read_text", "wait",
+             "use_screen", "highlight", "clear_highlights"}
 NO_ASK = READ_ONLY | {"open_app", "open_url", "media_key"}   # never prompt for these (unless risky)
 UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut"}
-QUIET = {"get_ui", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait"}  # no status pill
+QUIET = {"get_ui", "read_text", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait"}  # no status pill
 BY_ELEMENT = {"press", "fill", "highlight"}  # take an [id] from the latest UI list
+# Where the agent itself runs: never read their windows (they can hold secrets, e.g. a .env in an editor).
+TERMINAL_APPS = {"Terminal", "iTerm2", "Code", "Visual Studio Code", "Cursor", "Warp", "Ghostty",
+                 "Alacritty", "kitty", "WezTerm", "Hyper", "Python"}
 
 
 def label_for(name: str, a: dict, ax) -> str:
@@ -193,6 +219,9 @@ def execute_tool(name: str, a: dict, ax) -> tuple[bool, str]:
         return True, ax.press_menu(a.get("app"), a["path"])
     if name == "get_ui":
         return True, ax.snapshot(a.get("app"), a.get("query"))
+    if name == "read_text":
+        limit = int(a.get("max_chars") or READ_TEXT_CHARS)
+        return True, ax.read_text(a.get("app"), max(500, min(limit, 20000)), skip_apps=TERMINAL_APPS)
     if name == "press":
         return True, ax.press(int(a["id"]))
     if name == "highlight":

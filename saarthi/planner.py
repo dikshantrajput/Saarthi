@@ -11,6 +11,7 @@ Speed and token habits (several borrowed from Freefall):
 from __future__ import annotations
 
 import json
+import re
 import time
 
 from saarthi import overlay_client as fx
@@ -21,6 +22,7 @@ from saarthi.tools import (
     PLANNER_PROMPT,
     QUIET,
     READ_ONLY,
+    TERMINAL_APPS,
     TOOLS,
     UI_CHANGING,
     execute_tool,
@@ -28,8 +30,16 @@ from saarthi.tools import (
     label_for,
 )
 
-TERMINAL_APPS = {"Terminal", "iTerm2", "Code", "Visual Studio Code", "Cursor", "Warp", "Ghostty",
-                 "Alacritty", "kitty", "WezTerm", "Hyper", "Python"}
+# A task that asks for information: it isn't finished until it's answered (done's `answer`).
+_QUESTION = re.compile(
+    r"\?\s*$|^(what|what's|whats|which|who|whose|when|where|why|how|is there|are there|do i have|did i)\b|"
+    r"\b(tell me|let me know|summari[sz]e|summary of|find|check|read|list|look up|how many|how much|"
+    r"what is|what are|batao|bata do|kya hai|kitne|kitna)\b", re.I)
+NO_ANSWER_WARNING = "[planner] warning: the task asks for information, but the model finished without an answer"
+
+
+def asks_for_information(task: str) -> bool:
+    return bool(_QUESTION.search((task or "").strip()))
 # What a recipe replays: anything that acts. Lookups are only for the model's benefit.
 RECORDED = {"run_shell", "run_applescript", "run_shortcut", "open_app", "open_url", "press_menu",
             "press", "fill", "key", "type_text", "wait", "highlight", "clear_highlights", "media_key"}
@@ -55,7 +65,8 @@ def _out(call_id: str, text: str) -> dict:
 def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[str, str, dict]:
     """Returns (outcome, final_text, stats).
     outcome: finished | escalate | max_steps | rejected
-    stats["steps"]: executed steps, in the form recipes.py replays."""
+    stats["steps"]: executed steps, in the form recipes.py replays.
+    stats["answer"]: what the task asked for (markdown), when it asked for information."""
     if client is None:
         from openai import OpenAI
         client = OpenAI(timeout=API_TIMEOUT, max_retries=API_RETRIES)
@@ -63,7 +74,8 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
         from saarthi.accessibility import AX
         ax = AX()
     io = io or ConsoleIO(args.auto)
-    stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[])
+    stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
+                       answer="", warnings=[])
 
     last_ui = ui_context(ax)
     context = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
@@ -113,9 +125,17 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
 
             if c.name == "done":
                 final = a.get("summary", "") or final
+                answer = (a.get("answer") or "").strip() if isinstance(a.get("answer"), str) else ""
+                stats["answer"] = answer[:8000]
                 outputs.append(_out(c.call_id, "ok"))
                 stop = ("finished", final)
                 io.say(f"    done: {final}")
+                if not answer and asks_for_information(task):
+                    # Asking again would cost another model call and could loop: report it, don't retry.
+                    stats["warnings"].append("no_answer")
+                    io.say(NO_ANSWER_WARNING)
+                    log.action(route="planner", step=step, action="warning", input={}, ok=None,
+                               output="question task finished without an answer")
                 continue
             if c.name == "use_screen":
                 io.say(f"    {label_for(c.name, a, ax)}")

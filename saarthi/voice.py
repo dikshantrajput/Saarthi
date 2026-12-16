@@ -226,6 +226,56 @@ def first_sentence(text: str, limit: int = 160) -> str:
     return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
 
 
+_BULLET = re.compile(r"^\s*(?:[-*•+]|\d{1,2}[.)])\s+")
+
+
+def plain_text(markdown: str) -> str:
+    """Markdown as it should sound: no **, `, # or link targets."""
+    s = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", markdown or "")   # [text](url) -> text
+    s = re.sub(r"`{1,3}([^`]*)`{1,3}", r"\1", s)
+    s = re.sub(r"(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", s)
+    s = re.sub(r"^\s{0,3}#{1,6}\s*", "", s, flags=re.M)
+    s = re.sub(r"^\s*>\s?", "", s, flags=re.M)
+    return s
+
+
+def spoken_answer(answer: str, max_items: int = 3, item_chars: int = 140, text_chars: int = 300) -> str:
+    """An answer read aloud: an intro line and up to max_items list items, or the first few
+    sentences of a paragraph; then "The rest is on screen." when anything was left out."""
+    lines = [ln for ln in (answer or "").splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    items = [i for i, ln in enumerate(lines) if _BULLET.match(ln)]
+    left_out = False
+
+    def clean(s: str) -> str:
+        return re.sub(r"\s+", " ", plain_text(_BULLET.sub("", s))).strip()
+
+    if items:
+        intro = [clean(ln) for ln in lines[: items[0]]][:1]
+        said = []
+        for i in items[:max_items]:
+            item = clean(lines[i])
+            short = item if len(item) <= item_chars else first_sentence(item, item_chars)
+            left_out |= short != item
+            said.append(short.rstrip(".") + ".")
+        last_said = items[:max_items][-1]
+        left_out |= len(items) > max_items or len(lines) > last_said + 1 or items[0] > 1  # more items, or other lines
+        parts = intro + said
+    else:
+        text = clean(" ".join(lines))
+        parts, size = [], 0
+        for sent in re.split(r"(?<=[.!?])\s+", text):
+            if parts and size + len(sent) > text_chars:
+                left_out = True
+                break
+            parts.append(sent if len(sent) <= text_chars else first_sentence(sent, text_chars))
+            left_out |= len(sent) > text_chars
+            size += len(sent) + 1
+    out = " ".join(p.strip() for p in parts if p.strip())
+    return f"{out} The rest is on screen." if left_out else out
+
+
 def spoken_confirm(intent: str, risk: str) -> str:
     """An approval question, read out. Risky ones say they need a click: voice can't answer them."""
     if risk:

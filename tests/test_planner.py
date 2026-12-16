@@ -1,5 +1,6 @@
 """Drive the planner loop with a fake model and a fake accessibility layer."""
 import unittest
+from types import SimpleNamespace as NS
 from unittest import mock
 
 from fakes import ARGS, FakeAX, FakeClient, Log, SilentIO, call
@@ -56,10 +57,65 @@ class PlannerLoop(unittest.TestCase):
         self.assertEqual(stats["steps"], [{"tool": "press", "args": {"id": 1},
                                            "target": {"app": "Mail", "label": "Compose"}}])
 
+    def test_answer_is_passed_through(self):
+        answer = "- **Rahul**: Q3 report. The report is attached."
+        (outcome, text, stats), _, _ = self.run_planner(
+            [[call("read_text", 1, app="Mail", max_chars=None),
+              call("done", 2, summary="Read your unread email.", answer=answer)]],
+            task="read my unread email and tell me")
+        self.assertEqual((outcome, text, stats["answer"]), ("finished", "Read your unread email.", answer))
+        self.assertEqual(stats["warnings"], [])
+
+    def test_read_text_is_offered_and_read_only(self):
+        _, client, _ = self.run_planner([[call("done", 1, summary="x", answer=None)]])
+        tools = {t["name"]: t for t in client.requests[0]["tools"]}
+        self.assertIn("read_text", tools)
+        self.assertIn("answer", tools["done"]["parameters"]["properties"])
+        self.assertIn("read_text", client.requests[0]["instructions"])
+        # read-only: runs without asking, and still runs in a dry run (it changes nothing)
+        io = SilentIO()
+        args = NS(**{**vars(ARGS), "dry_run": True})
+        ax = FakeAX()
+        client = FakeClient([[call("read_text", 1, app=None, max_chars=100000)],
+                             [call("done", 2, summary="x", answer="- one")]])
+        planner.run_planner("read it", args, Log(), io=io, client=client, ax=ax)
+        self.assertEqual(io.intents, [])
+        self.assertEqual(ax.read, [(None, 20000)])           # capped
+        outs = [i["output"] for i in client.requests[1]["input"] if i.get("type") == "function_call_output"]
+        self.assertIn("Q3 report", outs[0])
+
+    def test_question_without_answer_warns_once_and_does_not_loop(self):
+        io = SilentIO()
+        log = Log()
+        client = FakeClient([[call("done", 1, summary="Read your first three unread emails.", answer=None)]])
+        outcome, _, stats = planner.run_planner("read my first 3 unread emails and tell me", ARGS, log,
+                                                io=io, client=client, ax=FakeAX())
+        self.assertEqual((outcome, stats["model_calls"]), ("finished", 1))
+        self.assertEqual(stats["warnings"], ["no_answer"])
+        self.assertIn(planner.NO_ANSWER_WARNING, io.lines)
+        self.assertEqual(log.actions[-1]["action"], "warning")
+
+    def test_a_task_that_only_does_something_needs_no_answer(self):
+        io = SilentIO()
+        (_, _, stats), _, _ = self.run_planner([[call("press", 1, id=1), call("done", 2, summary="x", answer=None)]],
+                                               io=io, task="open a new compose window")
+        self.assertEqual(stats["warnings"], [])
+        self.assertNotIn(planner.NO_ANSWER_WARNING, io.lines)
+
     def test_terminal_ui_is_never_sent(self):
         ax = FakeAX()
         ax.frontmost = lambda: "Code"
         self.assertNotIn("[1]", planner.ui_context(ax))
+
+
+class Questions(unittest.TestCase):
+    def test_which_tasks_ask_for_information(self):
+        for t in ["read my first 3 unread emails and tell me", "what is on my calendar today", "is wifi on?",
+                  "summarize this page", "how many unread emails do I have", "mujhe batao kitne mails hain"]:
+            self.assertTrue(planner.asks_for_information(t), t)
+        for t in ["open safari", "volume 30", "make a note called Groceries", "turn on do not disturb",
+                  "send the email to rahul"]:
+            self.assertFalse(planner.asks_for_information(t), t)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import threading
 import time
 from collections import deque
 
-from saarthi.voice import VOICE_REFUSED, spoken_confirm, spoken_end
+from saarthi.voice import VOICE_REFUSED, spoken_answer, spoken_confirm, spoken_end
 
 
 class EventBus:
@@ -214,9 +214,10 @@ class Runner:
             summary = {"outcome": "error", "final_text": friendly(e)}
             io.say(f"Error: {summary['final_text']}")
         finally:
-            keep = ("route", "outcome", "final_text", "verdict", "wall_secs", "model_calls", "actions")
+            keep = ("route", "outcome", "final_text", "answer", "verdict", "wall_secs", "model_calls", "actions",
+                    "screenshots")
             self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
-                             spoken=spoken_end(summary))
+                             spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""))
             self.task = None
 
     def stop(self) -> bool:

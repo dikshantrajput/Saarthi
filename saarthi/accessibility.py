@@ -136,6 +136,122 @@ class AX:
             head += "\nNo matching elements. Try without query, try list_menus, or the content may need the screen."
         return head + "\n" + "\n".join(lines)
 
+    def read_text(self, app_name: str | None, max_chars: int = 6000, skip_apps=()) -> str:
+        """The text of the front window, in reading order: what a person would read, not what
+        they could click. Web pages and emails: only the page (AXWebArea), not the browser's tabs
+        and toolbar. Runs of inline text (a sentence with a link in it) become one line; repeated
+        lines are kept once; password fields are never read. Capped at max_chars."""
+        app = self.app_for(app_name)
+        if app is None:
+            return f"No running app matching {app_name!r}. Running apps: " + ", ".join(self.running_apps())
+        name = app.localizedName() or "?"
+        if name in skip_apps:
+            return f"Not reading {name}: it is where the agent runs and can hold secrets."
+        root = self.AS.AXUIElementCreateApplication(app.processIdentifier())
+        self.AS.AXUIElementSetAttributeValue(root, "AXManualAccessibility", True)  # Chromium/Electron
+        win = self.attr(root, "AXFocusedWindow") or (self.attr(root, "AXWindows") or [None])[0]
+        if win is None:
+            return f"{name} has no open window."
+
+        text, cut = "", False
+        for attempt in range(4):  # a page that just started loading may have no text yet
+            webs = self._find_role(win, "AXWebArea")
+            text, cut = self._collect_text(webs or [win], max_chars)
+            busy = any(self.attr(w, "AXElementBusy") for w in webs)
+            if text and not busy:
+                break
+            if attempt < 3:
+                time.sleep(0.7)
+        title = self.attr(win, "AXTitle") or ""
+        head = f"Text of {name}, window {title!r} ({len(text)} chars{', cut at the limit' if cut else ''})"
+        return head + "\n" + (text or "(no readable text; the content may be drawn, e.g. a canvas or an image)")
+
+    def _find_role(self, el, role: str, limit: int = 4) -> list:
+        """Elements with this role under el, breadth first, not looking inside a match."""
+        found: list = []
+        queue = [(el, 0)]
+        visited = 0
+        while queue and len(found) < limit and visited < 3000:
+            node, depth = queue.pop(0)
+            visited += 1
+            if self.attr(node, "AXRole") == role:
+                found.append(node)
+                continue
+            if depth < 25:
+                queue.extend((c, depth + 1) for c in self.attr(node, "AXChildren") or [])
+        return found
+
+    def _inline_text(self, el, depth: int = 0) -> str:
+        """All text inside a link (or another inline element), as one string."""
+        own = self.attr(el, "AXValue") if self.attr(el, "AXRole") == "AXStaticText" else None
+        if isinstance(own, str) and own.strip():
+            return own
+        parts = [self._inline_text(c, depth + 1) for c in (self.attr(el, "AXChildren") or [])] if depth < 4 else []
+        joined = " ".join(p for p in parts if p)
+        return joined or str(self.attr(el, "AXTitle") or self.attr(el, "AXDescription") or "")
+
+    def _collect_text(self, roots: list, max_chars: int) -> tuple[str, bool]:
+        lines: list[str] = []
+        seen: set[str] = set()
+        size = 0
+        cut = False
+        visited = 0
+        deadline = time.time() + 6.0
+
+        def add(raw: str) -> None:
+            nonlocal size, cut
+            for part in str(raw).splitlines():
+                t = " ".join(part.split())
+                if not t or t in seen or cut:
+                    continue
+                seen.add(t)
+                if size + len(t) + 1 > max_chars:
+                    room = max_chars - size - 1
+                    if room > 40:
+                        lines.append(t[:room].rstrip() + "…")
+                    cut = True
+                    return
+                lines.append(t)
+                size += len(t) + 1
+
+        def walk(el, depth: int) -> None:
+            nonlocal visited
+            run: list[str] = []
+            for child in self.attr(el, "AXChildren") or []:
+                visited += 1
+                if cut or visited > 25000 or time.time() > deadline:
+                    break
+                role = self.attr(child, "AXRole") or ""
+                if role == "AXStaticText":
+                    v = self.attr(child, "AXValue") or self.attr(child, "AXTitle") or ""
+                    if str(v).strip():
+                        run.append(str(v))
+                    continue
+                if role == "AXLink":
+                    run.append(self._inline_text(child))
+                    continue
+                if run:  # a block starts: what came before is one line
+                    add(" ".join(run))
+                    run = []
+                if role in ("AXScrollBar", "AXMenuBar", "AXMenu", "AXToolbar"):
+                    continue
+                if role in TEXT_ROLES:
+                    if self.attr(child, "AXSubrole") != "AXSecureTextField":  # never read password fields
+                        v = self.attr(child, "AXValue")
+                        if isinstance(v, str):
+                            add(v)
+                    continue
+                if depth < 60:
+                    walk(child, depth + 1)
+            if run:
+                add(" ".join(run))
+
+        for r in roots:
+            if cut:
+                break
+            walk(r, 0)
+        return "\n".join(lines), cut
+
     def find_by_label(self, app_name: str | None, label: str) -> int:
         """Id of the element whose label matches exactly (used to replay recipes,
         where the old [id] numbers mean nothing). Raises if not found."""

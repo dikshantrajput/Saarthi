@@ -40,6 +40,10 @@ class FakeAX:
                 return i
         raise ValueError(f"no element labelled {label!r}")
 
+    def read_text(self, app, max_chars=6000, skip_apps=()):
+        self.read = getattr(self, "read", []) + [(app, max_chars)]
+        return "Text of Mail\nInbox\nRahul: Report attached. Here is the Q3 report."[:max_chars]
+
     def press(self, i):
         if i == 99:
             raise ValueError("element [99] is gone")

@@ -124,7 +124,8 @@ Voice usage (seconds, model, estimated cost, never what was said) goes to `runs/
 
 ### Recipes
 
-When the planner finishes a task, the steps it ran are saved to `runs/recipes.json`. The next time
+When the planner finishes a task, the steps it ran are saved to `runs/recipes.json` (not when the
+task asked for information: see [Answers](#answers)). The next time
 you ask the same task, word for word, they replay with no model call:
 - **Safety:** each step goes through the same confirmation gate.
 - **Elements:** buttons and fields are found again by their label, since element ids change every run.
@@ -163,6 +164,17 @@ Network hiccups, rate limits and server errors are retried 3 times first.
 [docs/troubleshooting.md](docs/troubleshooting.md) lists every message, what causes it, and how
 each kind of failure is handled.
 
+## Answers
+
+A task that asks for something ("read my first 3 unread emails and tell me", "what's on my calendar
+today", "summarize this page") ends with the **answer itself**, not just "done": a short markdown list
+in the menu-bar app's result card, on the phone, after `Answer:` in the terminal, and in
+`results.jsonl` (`answer`). The planner reads pages, emails and documents with `read_text` (the
+window's text in reading order) instead of long element lists, so such a task usually takes 2–4 model
+calls. If a question task finishes without an answer, the log says so (`[planner] warning: ...`); it
+isn't retried. Runs that answered a question are not saved as recipes: replaying the clicks can't
+answer again.
+
 ## How the planner stays fast
 
 - The current window's element list goes with the task, so the model can act right away.
@@ -170,6 +182,8 @@ each kind of failure is handled.
 - An element list is sent again only after something changed, and only if it differs from the last one.
 - It runs at low reasoning effort by default (`--effort` to change), since most planner steps are
   simple tool choices.
+- Reading content goes through `read_text` (plain text, no ids, capped at 6000 characters by default);
+  `get_ui` element lists are only for finding things to click.
 
 ## Project layout
 

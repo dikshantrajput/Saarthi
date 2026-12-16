@@ -63,7 +63,13 @@ class RunLog:
         if self._img is not None:
             self._img.save(self.dir / f"step_{self._img_idx:03d}.png")
 
+    @property
+    def screenshots(self) -> int:
+        """How many screenshots this run took (only the screen route takes any)."""
+        return self._shots
+
     def finish(self, summary: dict) -> None:
         self.flush_markers()
         (self.dir / "summary.json").write_text(json.dumps(summary, indent=2))
         record(self.root, summary, self.dir.name)
+        self._actions.close()

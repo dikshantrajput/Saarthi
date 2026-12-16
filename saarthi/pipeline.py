@@ -16,6 +16,11 @@ def _stats_line(stats: dict) -> str:
             f"{stats.get('input', 0)}/{stats.get('output', 0)}")
 
 
+def _say_answer(io, answer: str) -> None:
+    if answer:
+        io.say("\nAnswer:\n" + answer)
+
+
 def _verdict(args, io) -> str:
     """Ask "did it work?" only with --review; otherwise don't interrupt."""
     return io.ask_verdict() if getattr(args, "review", False) else ""
@@ -50,7 +55,8 @@ def run_task(task: str, args, io) -> dict:
                 summary = dict(task=task, route="rules", model="-", effort="-", width="-",
                                outcome="finished" if ok else "error", verdict="y" if ok else "n",
                                model_calls=0, actions=1, wall_secs=round(ms / 1000, 2), model_secs=0,
-                               usage=dict(input=0, output=0), cost_usd=0, final_text=msg)
+                               usage=dict(input=0, output=0), cost_usd=0, final_text=msg, answer="",
+                               screenshots=0)
                 record(args.runs_dir, summary)
                 return summary
             io.say("[rules] falling through to the AI")
@@ -84,7 +90,7 @@ def run_task(task: str, args, io) -> dict:
         else:
             summary = dict(task=task, route="recipe", model="-", effort="-", width="-", outcome=outcome,
                            model_calls=0, actions=len(steps), wall_secs=round(wall, 1), model_secs=0,
-                           usage=dict(input=0, output=0), cost_usd=0, final_text=msg)
+                           usage=dict(input=0, output=0), cost_usd=0, final_text=msg, answer="", screenshots=0)
             summary["verdict"] = _verdict(args, io) if outcome == "finished" else "n"
             if summary["verdict"] == "n" and outcome == "finished":
                 book.forget(task)
@@ -110,8 +116,11 @@ def run_task(task: str, args, io) -> dict:
             io.say(f"[planner] error: {text}")
         io.say(f"[planner] {outcome} in {time.time() - started:.1f}s: {_stats_line(stats)}")
         if args.dry_run:
+            _say_answer(io, stats.get("answer", ""))
             io.say("[dry-run] nothing was changed; not recorded.")
-            return dict(task=task, route="planner", outcome="dry-run", final_text=text)
+            return dict(task=task, route="planner", outcome="dry-run", final_text=text,
+                        answer=stats.get("answer", ""), wall_secs=round(time.time() - started, 1),
+                        model_calls=stats.get("model_calls", 0), actions=stats.get("actions", 0), screenshots=0)
 
     # 4. screen ------------------------------------------------------------ #
     screen_stats: dict = {}
@@ -155,7 +164,13 @@ def run_task(task: str, args, io) -> dict:
                    model_calls=int(total("model_calls")), actions=int(total("actions")),
                    model_secs=round(total("model_secs"), 1),
                    usage=dict(input=int(total("input")), output=int(total("output"))),
-                   cost_usd=screen_stats.get("cost_usd"))
+                   cost_usd=screen_stats.get("cost_usd"),
+                   # what the task asked for, when it asked for information (the planner's done.answer)
+                   answer=stats.get("answer", "") if outcome == "finished" else "",
+                   screenshots=log.screenshots)
+    if stats.get("warnings"):
+        summary["warnings"] = stats["warnings"]
+    _say_answer(io, summary["answer"])
     io.say(f"\n--- {route}: {outcome} in {wall:.0f}s, {summary['model_calls']} model call(s), "
            f"{summary['actions']} action(s) ---")
     summary["verdict"] = _verdict(args, io) if outcome == "finished" else ""
@@ -165,8 +180,9 @@ def run_task(task: str, args, io) -> dict:
     # Without --review, a run the planner finished becomes a recipe straight away. A recipe that
     # stops working deletes itself on the next try, and --forget removes one by hand.
     confirmed = summary["verdict"] == "y" if getattr(args, "review", False) else True
+    # A run that answered a question isn't saved: replaying its steps can't answer it again.
     if (confirmed and route == "planner" and outcome == "finished"
-            and stats.get("steps") and not args.no_recipes):
+            and stats.get("steps") and not args.no_recipes and not summary["answer"]):
         book.save(task, stats["steps"])
         io.say(f"Saved as a recipe ({len(stats['steps'])} steps): the same task will replay with no AI. "
                f"Undo: saarthi --forget {task!r}")
