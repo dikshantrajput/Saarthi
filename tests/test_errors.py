@@ -8,8 +8,8 @@ from unittest import mock
 import httpx2 as httpx  # the HTTP library this OpenAI SDK version uses
 import openai
 
-from macpilot import errors, pipeline
-from macpilot.errors import friendly
+from saarthi import errors, pipeline
+from saarthi.errors import friendly
 
 
 def status_error(cls, code, message="boom"):
@@ -45,14 +45,14 @@ class PipelineStopsOnApiErrors(unittest.TestCase):
                   screen_effort=None, width=1280)
         said = []
         io = NS(say=said.append, ask_verdict=lambda: "", auto=True)
-        with mock.patch("macpilot.pipeline.screen_locked", return_value=False), \
-             mock.patch("macpilot.keyboard.require_accessibility"), \
-             mock.patch("macpilot.accessibility.AX"), \
-             mock.patch("macpilot.recipes.RecipeBook"), \
-             mock.patch("macpilot.pipeline.RunLog") as runlog, \
-             mock.patch("macpilot.planner.run_planner",
+        with mock.patch("saarthi.pipeline.screen_locked", return_value=False), \
+             mock.patch("saarthi.keyboard.require_accessibility"), \
+             mock.patch("saarthi.accessibility.AX"), \
+             mock.patch("saarthi.recipes.RecipeBook"), \
+             mock.patch("saarthi.pipeline.RunLog") as runlog, \
+             mock.patch("saarthi.planner.run_planner",
                         side_effect=status_error(openai.AuthenticationError, 401)), \
-             mock.patch("macpilot.screen_openai.run_screen_openai") as screen:
+             mock.patch("saarthi.screen_openai.run_screen_openai") as screen:
             runlog.return_value.dir = "runs/x"
             summary = pipeline.run_task("do something", args, io)
         screen.assert_not_called()
@@ -71,14 +71,14 @@ class NoVerdictByDefault(unittest.TestCase):
         asked = []
         io = NS(say=lambda t: None, ask_verdict=lambda: asked.append(1) or verdict, auto=True)
         steps = [dict(tool="run_applescript", args={"script": "set volume output volume 50"})]
-        with mock.patch("macpilot.pipeline.screen_locked", return_value=False), \
-             mock.patch("macpilot.keyboard.require_accessibility"), \
-             mock.patch("macpilot.accessibility.AX"), \
-             mock.patch("macpilot.pipeline.RunLog") as runlog, \
-             mock.patch("macpilot.planner.run_planner", return_value=("finished", "ok", dict(steps=steps))):
+        with mock.patch("saarthi.pipeline.screen_locked", return_value=False), \
+             mock.patch("saarthi.keyboard.require_accessibility"), \
+             mock.patch("saarthi.accessibility.AX"), \
+             mock.patch("saarthi.pipeline.RunLog") as runlog, \
+             mock.patch("saarthi.planner.run_planner", return_value=("finished", "ok", dict(steps=steps))):
             runlog.return_value.dir = "runs/x"
             pipeline.run_task("volume half", args, io)
-        from macpilot.recipes import RecipeBook
+        from saarthi.recipes import RecipeBook
         return asked, RecipeBook(Path(tmp.name) / "recipes.json").get("volume half")
 
     def test_finished_run_saves_recipe_without_asking(self):

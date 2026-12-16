@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import os
 
-API_TIMEOUT = float(os.environ.get("MACPILOT_API_TIMEOUT", "90"))  # seconds per model call
+API_TIMEOUT = float(os.environ.get("SAARTHI_API_TIMEOUT", "90"))  # seconds per model call
 API_RETRIES = 3  # the SDK retries connection errors, 408/409/429 and 5xx with backoff
 
 
 def in_app() -> bool:
     """True when the engine runs inside the Saarthi menu-bar app (set by the app for its child process)."""
-    return os.environ.get("MACPILOT_APP") == "1"
+    return os.environ.get("SAARTHI_APP") == "1"
 
 
 class FatalError(Exception):
@@ -63,7 +63,7 @@ def friendly(e: BaseException, model: str | None = None) -> str:
             return f"The model{m} can't do this request ({msg[:160]}). Try another model."
         return f"{who} refused the request as invalid: {msg[:200]}"
     if name in ("APITimeoutError",):
-        return f"{who} didn't answer within {API_TIMEOUT:.0f}s (after retries). Try again; set MACPILOT_API_TIMEOUT to wait longer."
+        return f"{who} didn't answer within {API_TIMEOUT:.0f}s (after retries). Try again; set SAARTHI_API_TIMEOUT to wait longer."
     if name == "APIConnectionError":
         return f"Can't reach {who}. Check this Mac's internet connection (retried {API_RETRIES} times)."
     if name in ("InternalServerError", "ServiceUnavailableError", "OverloadedError"):
@@ -92,6 +92,6 @@ def screen_permission_help() -> str:
     return APP_SCREEN_PERMISSION_HELP if in_app() else SCREEN_PERMISSION_HELP
 
 
-SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for the app running macpilot, so screenshots "
+SCREEN_PERMISSION_HELP = ("Screen Recording permission is missing for the app running saarthi, so screenshots "
                           "would show only the wallpaper. System Settings > Privacy & Security > Screen & System "
                           "Audio Recording: turn on your terminal app (or Python), then restart that app.")

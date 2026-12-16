@@ -1,4 +1,4 @@
-"""macpilot: a macOS agent that tries the most deterministic route first.
+"""saarthi: a macOS agent that tries the most deterministic route first.
 
 Routes, cheapest first:
   rules     fixed phrases -> `open`, AppleScript, pmset (no AI)

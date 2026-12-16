@@ -77,7 +77,7 @@ class RemoteIO:
             return True, ""
         self.checkpoint()
         ans = self._ask("confirm", self.approval_timeout, label=label, risk=risk,
-                        notify=("Approval needed" + (f": {risk}" if risk else ""), "Open macpilot to allow or deny."))
+                        notify=("Approval needed" + (f": {risk}" if risk else ""), "Open saarthi to allow or deny."))
         if ans is None:
             self.say(f"    no answer in {self.approval_timeout:.0f}s, so not running it; run stopped")
             return False, None
@@ -186,7 +186,7 @@ class Runner:
             summary = {"outcome": "error", "final_text": str(e)}
             io.say(f"Error: {e}")
         except Exception as e:
-            from macpilot.errors import friendly
+            from saarthi.errors import friendly
             summary = {"outcome": "error", "final_text": friendly(e)}
             io.say(f"Error: {summary['final_text']}")
         finally:

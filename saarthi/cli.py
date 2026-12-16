@@ -1,4 +1,4 @@
-"""macpilot command line: one command that tries each route, cheapest first.
+"""saarthi command line: one command that tries each route, cheapest first.
 
   1 rules     fixed phrases -> open / AppleScript / pmset. No AI, ~instant.
               "open safari", "search youtube for lofi", "volume 30", "dark mode on", "lock screen"
@@ -11,13 +11,13 @@
 Destructive-looking actions (rm, send, delete, buy, ...) always ask first, even with --auto.
 
 Examples:
-  macpilot "open safari"
-  macpilot --auto "draft an email to sam@example.com about friday"
-  macpilot --dry-run "turn on do not disturb"     # show the plan, change nothing
-  macpilot --screen-only "draw a cat in excalidraw"
-  macpilot --forget "draft an email to sam@example.com about friday"
-  macpilot serve                                  # control this Mac from your phone (see README)
-  macpilot bridge                                 # engine for the menu-bar app (JSON lines; see bridge.py)
+  saarthi "open safari"
+  saarthi --auto "draft an email to sam@example.com about friday"
+  saarthi --dry-run "turn on do not disturb"     # show the plan, change nothing
+  saarthi --screen-only "draw a cat in excalidraw"
+  saarthi --forget "draft an email to sam@example.com about friday"
+  saarthi serve                                  # control this Mac from your phone (see README)
+  saarthi bridge                                 # engine for the menu-bar app (JSON lines; see bridge.py)
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ import os
 import sys
 from pathlib import Path
 
-from macpilot.console import ConsoleIO
+from saarthi.console import ConsoleIO
 
 DEFAULT_OPENAI_MODEL = "gpt-6.1-terra"
 
 
 def load_env() -> None:
     """Read settings from a .env file (current folder or a parent). Variables already set in
-    the shell win, so `OPENAI_MODEL=... macpilot "..."` still overrides the file."""
+    the shell win, so `OPENAI_MODEL=... saarthi "..."` still overrides the file."""
     try:
         from dotenv import find_dotenv, load_dotenv
     except ImportError:
@@ -43,12 +43,12 @@ def load_env() -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="macpilot", description=__doc__,
+    ap = argparse.ArgumentParser(prog="saarthi", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("task", nargs="?", help="what you want done (asked for if omitted)")
     ap.add_argument("--auto", action="store_true", help="don't ask before normal actions (risky ones still ask)")
     ap.add_argument("--review", action="store_true",
-                    default=os.environ.get("MACPILOT_REVIEW", "").lower() in ("1", "true", "yes"),
+                    default=os.environ.get("SAARTHI_REVIEW", "").lower() in ("1", "true", "yes"),
                     help="ask 'did it work?' after each task; only confirmed runs become recipes")
     ap.add_argument("--dry-run", action="store_true",
                     help="change nothing: show the matched rule/recipe, or let the AI plan with read-only tools")
@@ -63,12 +63,12 @@ def build_parser() -> argparse.ArgumentParser:
     g = ap.add_argument_group("models")
     g.add_argument("--model", default=os.environ.get("OPENAI_MODEL", DEFAULT_OPENAI_MODEL),
                    help="OpenAI model for the planner and the OpenAI screen route (env OPENAI_MODEL)")
-    g.add_argument("--effort", default=os.environ.get("MACPILOT_EFFORT", "low"),
+    g.add_argument("--effort", default=os.environ.get("SAARTHI_EFFORT", "low"),
                    help="planner reasoning effort (default low: most planner tasks are simple tool picks)")
-    g.add_argument("--screen", choices=["openai", "claude"], default=os.environ.get("MACPILOT_SCREEN", "openai"),
-                   help="screen route backend (env MACPILOT_SCREEN)")
-    g.add_argument("--claude-model", default=os.environ.get("MACPILOT_CLAUDE_MODEL", "claude-opus-5-5"),
-                   help="model for --screen claude (env MACPILOT_CLAUDE_MODEL)")
+    g.add_argument("--screen", choices=["openai", "claude"], default=os.environ.get("SAARTHI_SCREEN", "openai"),
+                   help="screen route backend (env SAARTHI_SCREEN)")
+    g.add_argument("--claude-model", default=os.environ.get("SAARTHI_CLAUDE_MODEL", "claude-opus-5-5"),
+                   help="model for --screen claude (env SAARTHI_CLAUDE_MODEL)")
     g.add_argument("--screen-effort", default=None, help="reasoning effort for the screen route")
 
     g = ap.add_argument_group("limits")
@@ -76,20 +76,20 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--screen-steps", type=int, default=30, help="max screen model calls")
     g.add_argument("--width", type=int, default=1280, help="long edge of screenshots sent to the model")
     g.add_argument("--settle", type=float, default=1.5, help="max seconds to wait for the screen to settle")
-    g.add_argument("--runs-dir", type=Path, default=Path(os.environ.get("MACPILOT_RUNS", "runs")),
-                   help="where logs, results.jsonl and recipes.json go (env MACPILOT_RUNS)")
+    g.add_argument("--runs-dir", type=Path, default=Path(os.environ.get("SAARTHI_RUNS", "runs")),
+                   help="where logs, results.jsonl and recipes.json go (env SAARTHI_RUNS)")
     return ap
 
 
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["bridge"]:  # the menu-bar app's engine; its settings come from the app, not .env
-        from macpilot.bridge import main as bridge
+        from saarthi.bridge import main as bridge
         bridge(argv[1:])
         return
     load_env()  # before the parser: its defaults come from the environment
     if argv[:1] == ["serve"]:
-        from macpilot.remote.server import main as serve
+        from saarthi.remote.server import main as serve
         serve(argv[1:])
         return
 
@@ -99,12 +99,12 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit("No task given")
 
     if args.forget:
-        from macpilot.recipes import RecipeBook
+        from saarthi.recipes import RecipeBook
         book = RecipeBook(args.runs_dir / "recipes.json")
         print("Recipe deleted." if book.forget(task) else "No recipe saved for that task.")
         return
 
-    from macpilot.pipeline import run_task
+    from saarthi.pipeline import run_task
     run_task(task, args, ConsoleIO(args.auto))
 
 

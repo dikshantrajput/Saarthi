@@ -6,14 +6,14 @@ from unittest import mock
 
 from fakes import FakeAX, Log, SilentIO
 
-from macpilot.recipes import RecipeBook, replay, task_key
+from saarthi.recipes import RecipeBook, replay, task_key
 
 PRESS_COMPOSE = {"tool": "press", "args": {"id": 7}, "target": {"app": "Mail", "label": "Compose"}}
 PRESS_SEND = {"tool": "press", "args": {"id": 7}, "target": {"app": "Mail", "label": "Send"}}
 
 
-@mock.patch("macpilot.recipes.time.sleep", lambda s: None)
-@mock.patch("macpilot.recipes.fx.status", lambda *a, **k: None)
+@mock.patch("saarthi.recipes.time.sleep", lambda s: None)
+@mock.patch("saarthi.recipes.fx.status", lambda *a, **k: None)
 class Recipes(unittest.TestCase):
     def test_book_round_trip_and_key_normalisation(self):
         with tempfile.TemporaryDirectory() as d:

@@ -22,8 +22,8 @@ enum MascotState: String, CaseIterable {
     case idle, listening, thinking, working, paused, error, done
 }
 
-/// Runs `python -m macpilot bridge` as a child process and speaks its JSON-lines protocol
-/// (see macpilot/bridge.py). Because the engine is our child, macOS credits its Accessibility
+/// Runs `python -m saarthi bridge` as a child process and speaks its JSON-lines protocol
+/// (see saarthi/bridge.py). Because the engine is our child, macOS credits its Accessibility
 /// and Screen Recording use to this app. Everything here runs on the main thread.
 final class Engine: ObservableObject {
     enum State: Equatable {
@@ -76,10 +76,10 @@ final class Engine: ObservableObject {
         return dir.appendingPathComponent("engine.log")
     }
 
-    /// The bundled Python. MACPILOT_DEV_PYTHON (e.g. the project's .venv/bin/python) overrides it
+    /// The bundled Python. SAARTHI_DEV_PYTHON (e.g. the project's .venv/bin/python) overrides it
     /// when running the app straight out of `swift build`.
     static var python: URL? {
-        if let dev = ProcessInfo.processInfo.environment["MACPILOT_DEV_PYTHON"], !dev.isEmpty {
+        if let dev = ProcessInfo.processInfo.environment["SAARTHI_DEV_PYTHON"], !dev.isEmpty {
             return URL(fileURLWithPath: dev)
         }
         guard let res = Bundle.main.resourceURL else { return nil }
@@ -119,7 +119,7 @@ final class Engine: ObservableObject {
         let p = Process()
         p.executableURL = python
         // -I: ignore PYTHON* variables and user site-packages; -B: never write .pyc into the signed bundle.
-        p.arguments = ["-I", "-B", "-m", "macpilot", "bridge"]
+        p.arguments = ["-I", "-B", "-m", "saarthi", "bridge"]
         p.currentDirectoryURL = Self.supportDir
         p.environment = environment(key: key)
 
@@ -214,13 +214,13 @@ final class Engine: ObservableObject {
             .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ":")
         env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
         env["PYTHONDONTWRITEBYTECODE"] = "1"  // the overlay is a grandchild without -B
-        env["MACPILOT_APP"] = "1"
-        env["MACPILOT_RUNS"] = Self.supportDir.appendingPathComponent("runs").path
+        env["SAARTHI_APP"] = "1"
+        env["SAARTHI_RUNS"] = Self.supportDir.appendingPathComponent("runs").path
         env["OPENAI_MODEL"] = settings.model
-        env["MACPILOT_EFFORT"] = settings.effort
-        env["MACPILOT_REVIEW"] = settings.review ? "1" : "0"
-        if settings.recordingMode { env["MACPILOT_OVERLAY_RECORDABLE"] = "1" } else {
-            env.removeValue(forKey: "MACPILOT_OVERLAY_RECORDABLE")
+        env["SAARTHI_EFFORT"] = settings.effort
+        env["SAARTHI_REVIEW"] = settings.review ? "1" : "0"
+        if settings.recordingMode { env["SAARTHI_OVERLAY_RECORDABLE"] = "1" } else {
+            env.removeValue(forKey: "SAARTHI_OVERLAY_RECORDABLE")
         }
         if let key, !key.isEmpty {
             env["OPENAI_API_KEY"] = key  // the Keychain wins over an inherited variable

@@ -1,4 +1,4 @@
-"""`macpilot serve`: control this Mac from your phone.
+"""`saarthi serve`: control this Mac from your phone.
 
 The server only listens on 127.0.0.1. `--tailscale` publishes it over HTTPS on your tailnet
 (your own devices only, never the public internet) with `tailscale serve`. The phone pairs once
@@ -25,10 +25,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from macpilot import __version__
-from macpilot.remote import system
-from macpilot.remote.auth import COOKIE, SESSION_IDLE_TTL, Auth
-from macpilot.remote.session import EventBus, RemoteIO, Runner
+from saarthi import __version__
+from saarthi.remote import system
+from saarthi.remote.auth import COOKIE, SESSION_IDLE_TTL, Auth
+from saarthi.remote.session import EventBus, RemoteIO, Runner
 
 STATIC = Path(__file__).with_name("static")
 STATIC_FILES = {
@@ -77,7 +77,7 @@ class App:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "macpilot"
+    server_version = "saarthi"
     sys_version = ""
     app: App  # set on the class by make_server
 
@@ -142,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
     def _same_origin_post(self) -> bool:
         """Block cross-site requests: a custom header can't be sent cross-origin without a
         CORS preflight (which we never allow), and the Origin must be this host."""
-        if self.headers.get("X-Macpilot") != "1":
+        if self.headers.get("X-Saarthi") != "1":
             return False
         origin = self.headers.get("Origin")
         return origin is None or urlparse(origin).netloc == self.headers.get("Host", "")
@@ -187,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.app.live_view:
                 self._json(403, {"error": "live view is turned off (--no-live-view)"})
                 return
-            from macpilot.errors import screen_permission_help, screen_recording_allowed
+            from saarthi.errors import screen_permission_help, screen_recording_allowed
             if not screen_recording_allowed():
                 self._json(403, {"error": screen_permission_help()})
                 return
@@ -205,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
         if token is None:
             self.app.audit("pair_failed", **self._who())
             self._send(403, b"<h1>Pairing link expired or already used.</h1>"
-                            b"<p>Press Enter in the macpilot terminal for a new one.</p>",
+                            b"<p>Press Enter in the saarthi terminal for a new one.</p>",
                        "text/html; charset=utf-8")
             return
         self.app.audit("paired", device=self.headers.get("User-Agent", "?")[:120], **self._who())
@@ -215,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": cookie})
 
     def _state(self) -> dict:
-        from macpilot.macos import frontmost_app, screen_locked
+        from saarthi.macos import frontmost_app, screen_locked
         r = self.app.runner
         return {"version": __version__, "running": r.running, "task": r.task, "last_id": self.app.bus.last_id,
                 "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
@@ -306,15 +306,15 @@ def make_server(app: App, host: str, port: int) -> ThreadingHTTPServer:
 
 def make_task_args(task: str, opts: dict) -> argparse.Namespace:
     """The same options the terminal command would get, defaults from the environment / .env."""
-    from macpilot.cli import build_parser
+    from saarthi.cli import build_parser
     argv = [task] + (["--auto"] if opts.get("auto") else []) + (["--dry-run"] if opts.get("dry_run") else [])
     return build_parser().parse_args(argv)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="macpilot serve", description=__doc__,
+    ap = argparse.ArgumentParser(prog="saarthi serve", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", type=int, default=int(os.environ.get("MACPILOT_PORT", "8765")))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("SAARTHI_PORT", "8765")))
     ap.add_argument("--tailscale", action="store_true",
                     help="publish over HTTPS on your tailnet with `tailscale serve` (needed for the phone)")
     ap.add_argument("--lan", action="store_true",
@@ -326,8 +326,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-per-hour", type=int, default=30, help="max tasks started per hour")
     ap.add_argument("--no-live-view", action="store_true", help="never send screenshots to the phone")
     ap.add_argument("--auto", action="store_true", help="pre-tick 'auto-approve safe actions' on the phone")
-    ap.add_argument("--ntfy-url", default=os.environ.get("MACPILOT_NTFY_URL"),
-                    help="push alerts via ntfy, e.g. https://ntfy.sh/<long-random-topic> (env MACPILOT_NTFY_URL)")
+    ap.add_argument("--ntfy-url", default=os.environ.get("SAARTHI_NTFY_URL"),
+                    help="push alerts via ntfy, e.g. https://ntfy.sh/<long-random-topic> (env SAARTHI_NTFY_URL)")
     ap.add_argument("--ntfy-details", action="store_true",
                     help="include what needs approval in push alerts (the ntfy server can read them)")
     ap.add_argument("--revoke-all", action="store_true", help="log out every paired device and exit")
@@ -363,7 +363,7 @@ def resolve_network(lan: bool, tailscale: bool, allow_users) -> tuple[str, str |
 
 class Remote:
     """A running phone remote: the HTTP server, `tailscale serve` and keep-awake. Used by
-    `macpilot serve` and by the menu-bar app's bridge, which shares its Runner with it."""
+    `saarthi serve` and by the menu-bar app's bridge, which shares its Runner with it."""
 
     def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, *, bind_host: str, port: int,
                  ts: str | None, ts_name: str | None, allow_users: set[str], live_view: bool,
@@ -373,8 +373,8 @@ class Remote:
         try:
             self.srv = make_server(app, bind_host, port)
         except OSError as e:
-            raise RemoteError(f"Can't listen on port {port} ({e.strerror or e}). Is `macpilot serve` already "
-                              "running? Stop it, or set another port with MACPILOT_PORT.") from e
+            raise RemoteError(f"Can't listen on port {port} ({e.strerror or e}). Is `saarthi serve` already "
+                              "running? Stop it, or set another port with SAARTHI_PORT.") from e
         self.public = f"http://{bind_host}:{self.srv.server_address[1]}"
         if ts:
             ok, msg = system.tailscale_serve(ts, self.srv.server_address[1])
@@ -413,8 +413,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Logged out {auth.revoke_all()} device(s).")
         return
 
-    from macpilot.keyboard import accessibility_trusted
-    from macpilot.pipeline import run_task
+    from saarthi.keyboard import accessibility_trusted
+    from saarthi.pipeline import run_task
     if not accessibility_trusted():
         print("WARNING: Accessibility permission is missing for this terminal app, so clicks and keys\n"
               "won't work. System Settings > Privacy & Security > Accessibility.\n")
@@ -425,7 +425,7 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(str(e))
 
     bus = EventBus()
-    runs_dir = Path(os.environ.get("MACPILOT_RUNS", "runs"))
+    runs_dir = Path(os.environ.get("SAARTHI_RUNS", "runs"))
     notify = system.make_notifier(args.ntfy_url, f"https://{name}/" if ts else None, args.ntfy_details)
     runner = Runner(bus, make_task_args, run_task,
                     io_factory=lambda auto: RemoteIO(bus, auto, args.approval_timeout, notify=notify),
@@ -442,14 +442,14 @@ def main(argv: list[str] | None = None) -> None:
         print(f"\nPair your phone (link works once, for 10 minutes):\n  {url}")
         system.print_qr(url)
 
-    print(f"macpilot remote on {remote.public}   ({len(auth.sessions)} paired device(s))")
+    print(f"saarthi remote on {remote.public}   ({len(auth.sessions)} paired device(s))")
     if args.lan:
         print("\n*** LAN TEST MODE: plain HTTP. Anyone on this Wi-Fi can read what the phone sends and\n"
               "*** receives, including the login cookie. Use it at home only; LAN logins expire in 12 hours.\n"
               "*** The phone must be on the same Wi-Fi. If macOS asks to allow incoming connections, allow.\n"
               "*** The microphone button needs HTTPS: use the keyboard's dictation key instead.")
     elif not ts:
-        print("Local only. For your phone: `macpilot serve --tailscale` (or `--lan` to test on your Wi-Fi).")
+        print("Local only. For your phone: `saarthi serve --tailscale` (or `--lan` to test on your Wi-Fi).")
     show_pairing()
     print("\nPress Enter for a new pairing link, Ctrl+C to stop the server.\n")
 

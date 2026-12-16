@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "macpilot"
+name = "saarthi"
 dynamic = ["version"]
 description = "A macOS agent that tries rules, saved recipes, CLI/AppleScript/accessibility, and only then screenshots."
 readme = "README.md"
@@ -28,17 +28,17 @@ remote = ["qrcode"]  # QR code for pairing in the terminal; the server itself ne
 dev = ["ruff"]
 
 [project.scripts]
-macpilot = "macpilot.cli:main"
-macpilot-report = "macpilot.report:main"
+saarthi = "saarthi.cli:main"
+saarthi-report = "saarthi.report:main"
 
 [tool.setuptools]
-packages = ["macpilot", "macpilot.remote"]
+packages = ["saarthi", "saarthi.remote"]
 
 [tool.setuptools.package-data]
-"macpilot.remote" = ["static/*"]
+"saarthi.remote" = ["static/*"]
 
 [tool.setuptools.dynamic]
-version = { attr = "macpilot.__version__" }
+version = { attr = "saarthi.__version__" }
 
 [tool.ruff]
 line-length = 120
@@ -49,4 +49,4 @@ select = ["E", "F", "W", "I", "UP", "B"]
 ignore = ["E501"]  # model prompts are long lines on purpose
 
 [tool.ruff.lint.isort]
-known-first-party = ["macpilot"]
+known-first-party = ["saarthi"]

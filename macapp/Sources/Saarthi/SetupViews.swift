@@ -260,7 +260,7 @@ struct RemoteTab: View {
                 TextField("Allowed Tailscale login (optional)", text: $settings.remoteAllowUser,
                           prompt: Text("you@example.com"))
                     .disabled(settings.remoteOn || settings.remoteMode != "tailscale")
-                Text("Same server as `macpilot serve`. Setup and security: docs/remote.md.")
+                Text("Same server as `saarthi serve`. Setup and security: docs/remote.md.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let err = engine.remoteError {

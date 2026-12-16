@@ -1,11 +1,11 @@
 """
 Send drawing commands to overlay.py (auto-starts it). Every call is fire-and-forget and silently
 does nothing if the overlay can't run, so the agent never fails because of it.
-Disable with MACPILOT_OVERLAY=0 (AGENT_OVERLAY=0 also works).
+Disable with SAARTHI_OVERLAY=0 (AGENT_OVERLAY=0 also works).
 
 Also provides glide(): smooth, visible mouse movement with a trail.
 
-Demo:  python -m macpilot.overlay_client
+Demo:  python -m saarthi.overlay_client
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 PORT = 47821
-ENABLED = os.environ.get("MACPILOT_OVERLAY", os.environ.get("AGENT_OVERLAY", "1")) != "0"
+ENABLED = os.environ.get("SAARTHI_OVERLAY", os.environ.get("AGENT_OVERLAY", "1")) != "0"
 _sock: socket.socket | None = None
 _ready: bool | None = None
 

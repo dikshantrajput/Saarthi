@@ -1,4 +1,4 @@
-from macpilot.cli import main
+from saarthi.cli import main
 
 if __name__ == "__main__":
     main()

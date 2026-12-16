@@ -1,4 +1,4 @@
-"""`macpilot bridge`: the engine behind the menu-bar app.
+"""`saarthi bridge`: the engine behind the menu-bar app.
 
 The app starts this as a child process and talks to it in JSON lines, one object per line.
 
@@ -29,12 +29,12 @@ import sys
 import threading
 from pathlib import Path
 
-from macpilot import __version__
-from macpilot.remote.session import EventBus, RemoteIO, Runner
+from saarthi import __version__
+from saarthi.remote.session import EventBus, RemoteIO, Runner
 
 PROTOCOL = 1
 DESKTOP_APPROVAL_TIMEOUT = 900  # the person is at the Mac; an approval still can't wait forever
-PHONE_APPROVAL_TIMEOUT = 120    # same default as `macpilot serve` while the phone remote is on
+PHONE_APPROVAL_TIMEOUT = 120    # same default as `saarthi serve` while the phone remote is on
 
 
 class BridgeIO(RemoteIO):
@@ -50,8 +50,8 @@ class BridgeIO(RemoteIO):
 
 def make_bridge_args(task: str, opts: dict):
     """The same options the terminal command would get. Defaults come from the environment the
-    app sets (OPENAI_MODEL, MACPILOT_EFFORT, ...); per-task choices from the app win."""
-    from macpilot.cli import build_parser
+    app sets (OPENAI_MODEL, SAARTHI_EFFORT, ...); per-task choices from the app win."""
+    from saarthi.cli import build_parser
     argv = [task]
     for flag in ("auto", "dry_run", "review"):
         if opts.get(flag):
@@ -65,15 +65,15 @@ def make_bridge_args(task: str, opts: dict):
 def permissions() -> dict:
     """What this process is allowed to do. The app compares it with its own view: macOS credits
     a child process's permissions to the app that started it."""
-    from macpilot.errors import screen_recording_allowed
-    from macpilot.keyboard import accessibility_trusted
+    from saarthi.errors import screen_recording_allowed
+    from saarthi.keyboard import accessibility_trusted
     return {"accessibility": accessibility_trusted(), "screen_recording": screen_recording_allowed()}
 
 
 def restart_overlay() -> None:
     """Ask a running overlay to quit, so the next one starts with this process's settings
     (recording mode). Never starts one."""
-    from macpilot.overlay_client import PORT
+    from saarthi.overlay_client import PORT
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.sendto(b'{"t":"quit"}', ("127.0.0.1", PORT))
@@ -85,9 +85,9 @@ class Bridge:
     def __init__(self, out, run_task=None, make_args=make_bridge_args, runs_dir: Path | None = None,
                  permissions_fn=permissions):
         if run_task is None:
-            from macpilot.pipeline import run_task
+            from saarthi.pipeline import run_task
         self._out, self._out_lock = out, threading.Lock()
-        self.runs_dir = runs_dir or Path(os.environ.get("MACPILOT_RUNS", "runs"))
+        self.runs_dir = runs_dir or Path(os.environ.get("SAARTHI_RUNS", "runs"))
         self.permissions_fn = permissions_fn
         self.bus = EventBus(keep=2000)
         self.runner = Runner(self.bus, make_args, run_task, io_factory=self._make_io, max_per_hour=10**6)
@@ -163,7 +163,7 @@ class Bridge:
         return True
 
     def set_remote(self, on: bool, mode: str, allow_users) -> None:
-        from macpilot.remote import server, system
+        from saarthi.remote import server, system
         if self.remote:
             self.remote.close()
             self.remote = None
@@ -172,7 +172,7 @@ class Bridge:
         if on:
             try:
                 bind_host, ts, name = server.resolve_network(mode == "lan", mode == "tailscale", allow_users)
-                port = int(os.environ.get("MACPILOT_PORT", "8765"))
+                port = int(os.environ.get("SAARTHI_PORT", "8765"))
                 self.remote = server.Remote(
                     self.runner, self.bus, server.Auth(), self.runs_dir, bind_host=bind_host, port=port, ts=ts,
                     ts_name=name, allow_users=set(allow_users), live_view=True, default_auto=False,
@@ -181,7 +181,7 @@ class Bridge:
                 self.emit("remote", on=False, error=str(e))
                 return
             self.remote.start_background()
-            self._notify = system.make_notifier(os.environ.get("MACPILOT_NTFY_URL"),
+            self._notify = system.make_notifier(os.environ.get("SAARTHI_NTFY_URL"),
                                                 f"https://{name}/" if ts else None, False)
             self.runner.keep_awake = system.display_awake
             self.emit("remote", **self._remote_state(), pairing_url=self.remote.pairing_url())
@@ -210,7 +210,7 @@ class Bridge:
                     if not self.handle(msg):
                         break
                 except Exception as e:  # a bad command must never take the engine down
-                    from macpilot.errors import friendly
+                    from saarthi.errors import friendly
                     self.emit("error", where=str(msg.get("cmd")), text=friendly(e))
         finally:
             self.close()

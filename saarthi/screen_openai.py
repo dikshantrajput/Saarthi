@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import time
 
-from macpilot import overlay_client as fx
-from macpilot.errors import API_RETRIES, API_TIMEOUT
-from macpilot.keyboard import Modifiers, map_key, type_text
-from macpilot.runlog import describe
-from macpilot.safety import RISKY_KEYS
-from macpilot.screen import MEDIA_TYPE, Screen, img_b64
+from saarthi import overlay_client as fx
+from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.keyboard import Modifiers, map_key, type_text
+from saarthi.runlog import describe
+from saarthi.safety import RISKY_KEYS
+from saarthi.screen import MEDIA_TYPE, Screen, img_b64
 
 PROMPT = """You are operating a real macOS computer for the user.
 - It's a Mac: use the Command key (cmd) for shortcuts. cmd+space opens Spotlight; cmd+l focuses a browser address bar; cmd+t opens a tab.

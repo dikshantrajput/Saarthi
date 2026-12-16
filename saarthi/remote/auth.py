@@ -1,10 +1,10 @@
 """Pairing and sessions for the phone.
 
-- `macpilot serve` prints a pairing link with a one-time code (10 minutes, single use).
+- `saarthi serve` prints a pairing link with a one-time code (10 minutes, single use).
 - Opening it gives that browser a long random session token in an HttpOnly cookie.
-- Only a SHA-256 hash of each token is stored (~/.config/macpilot/remote_sessions.json, mode 600),
+- Only a SHA-256 hash of each token is stored (~/.config/saarthi/remote_sessions.json, mode 600),
   so the file alone can't be used to log in. Sessions unused for 30 days expire.
-- `macpilot serve --revoke-all` logs every device out.
+- `saarthi serve --revoke-all` logs every device out.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ COOKIE = "mp_session"
 
 
 def config_dir() -> Path:
-    return Path(os.environ.get("MACPILOT_CONFIG_DIR", Path.home() / ".config" / "macpilot"))
+    return Path(os.environ.get("SAARTHI_CONFIG_DIR", Path.home() / ".config" / "saarthi"))
 
 
 def _hash(token: str) -> str:

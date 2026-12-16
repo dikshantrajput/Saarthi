@@ -55,8 +55,8 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 command -v swift >/dev/null || die "swift not found. Install Xcode or run: xcode-select --install"
 [[ -z "$NOTARY_PROFILE" || -n "$DEVELOPER_ID" ]] || die "--notarize needs --developer-id"
 
-VERSION="$(sed -n 's/^__version__ *= *"\(.*\)"/\1/p' "$ROOT/macpilot/__init__.py")"
-[[ -n "$VERSION" ]] || die "Couldn't read __version__ from macpilot/__init__.py"
+VERSION="$(sed -n 's/^__version__ *= *"\(.*\)"/\1/p' "$ROOT/saarthi/__init__.py")"
+[[ -n "$VERSION" ]] || die "Couldn't read __version__ from saarthi/__init__.py"
 BUILD_NUMBER="$(date +%Y%m%d%H%M)"
 
 # ---------------------------------------------------------------------------- signing choice
@@ -115,7 +115,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Saarthi controls apps like Notes, Mail and System Settings with AppleScript to do the tasks you type.</string>
-	<key>NSHumanReadableCopyright</key><string>Saarthi ${VERSION} (macpilot engine)</string>
+	<key>NSHumanReadableCopyright</key><string>Saarthi ${VERSION}</string>
 </dict>
 </plist>
 PLIST
@@ -136,11 +136,11 @@ tar -xzf "$TARBALL" -C "$RES"          # creates $RES/python
 PY="$RES/python/bin/python3"
 "$PY" -c 'import sys; assert sys.version_info[:2] == (3, 12)' || die "The bundled Python doesn't run."
 
-step "Installing macpilot and its dependencies into the bundle"
+step "Installing the Saarthi engine and its dependencies into the bundle"
 # Install from a copy, so the checkout gets no build/ or egg-info directories.
 SRC="$BUILD/src"
 rm -rf "$SRC" && mkdir -p "$SRC"
-cp -R "$ROOT/macpilot" "$ROOT/pyproject.toml" "$ROOT/README.md" "$SRC/"
+cp -R "$ROOT/saarthi" "$ROOT/pyproject.toml" "$ROOT/README.md" "$SRC/"
 find "$SRC" -name __pycache__ -type d -prune -exec rm -rf {} +
 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONNOUSERSITE=1 \
   "$PY" -I -m pip install --no-cache-dir --no-warn-script-location --quiet "$SRC" >"$BUILD/pip.log" 2>&1 \
@@ -162,7 +162,7 @@ find "$RES/python" -name __pycache__ -type d -prune -exec rm -rf {} +
 "$PY" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$RES/python/lib" >/dev/null 2>&1
 
 step "Checking the bundled engine imports"
-"$PY" -I -B -c 'import macpilot.bridge, macpilot.pipeline, macpilot.overlay_client, macpilot.remote.server, openai, mss, pyautogui, AppKit, Quartz, ApplicationServices; print("imports ok")'
+"$PY" -I -B -c 'import saarthi.bridge, saarthi.pipeline, saarthi.overlay_client, saarthi.remote.server, openai, mss, pyautogui, AppKit, Quartz, ApplicationServices; print("imports ok")'
 
 # ---------------------------------------------------------------------------- 3. sign
 step "Signing ($SIGN_KIND)"
@@ -182,8 +182,8 @@ done
 codesign --verify --strict --deep "$APP" || die "Signature check failed."
 
 step "Smoke test: the signed engine starts and answers"
-OUT="$(printf '{"cmd":"ping"}\n{"cmd":"quit"}\n' | env -i HOME="$HOME" MACPILOT_APP=1 MACPILOT_OVERLAY=0 \
-        MACPILOT_RUNS="$BUILD/smoke-runs" "$PY" -I -B -m macpilot bridge 2>"$BUILD/smoke-stderr.txt" || true)"
+OUT="$(printf '{"cmd":"ping"}\n{"cmd":"quit"}\n' | env -i HOME="$HOME" SAARTHI_APP=1 SAARTHI_OVERLAY=0 \
+        SAARTHI_RUNS="$BUILD/smoke-runs" "$PY" -I -B -m saarthi bridge 2>"$BUILD/smoke-stderr.txt" || true)"
 echo "$OUT" | grep -q '"type": "ready"' && echo "$OUT" | grep -q '"type": "pong"' \
   || { cat "$BUILD/smoke-stderr.txt" >&2; die "The bundled engine didn't start."; }
 echo "engine ok"

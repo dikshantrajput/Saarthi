@@ -14,8 +14,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from macpilot import overlay_client as fx
-from macpilot.tools import BY_ELEMENT, QUIET, UI_CHANGING, execute_tool, gate, label_for
+from saarthi import overlay_client as fx
+from saarthi.tools import BY_ELEMENT, QUIET, UI_CHANGING, execute_tool, gate, label_for
 
 
 def task_key(task: str) -> str:

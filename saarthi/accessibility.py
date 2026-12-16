@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 import time
 
-from macpilot import overlay_client as fx
-from macpilot.keyboard import type_text
-from macpilot.macos import BROWSERS
-from macpilot.macos import norm as _norm
+from saarthi import overlay_client as fx
+from saarthi.keyboard import type_text
+from saarthi.macos import BROWSERS
+from saarthi.macos import norm as _norm
 
 INTERACTIVE = {
     "AXButton", "AXLink", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox",

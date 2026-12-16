@@ -3,11 +3,11 @@ Run:  python -m unittest discover -s tests -v
 """
 import unittest
 
-from macpilot.accessibility import shortcut_text
-from macpilot.macos import as_str
-from macpilot.rules import match_rule
-from macpilot.safety import is_risky_command, is_risky_label, risk_reason
-from macpilot.tools import TOOLS
+from saarthi.accessibility import shortcut_text
+from saarthi.macos import as_str
+from saarthi.rules import match_rule
+from saarthi.safety import is_risky_command, is_risky_label, risk_reason
+from saarthi.tools import TOOLS
 
 
 def label(task):

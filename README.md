@@ -1,4 +1,4 @@
-# macpilot
+# Saarthi
 
 A macOS agent that does what you ask in plain words, using the cheapest reliable route first.
 Screenshots and mouse clicks are the last resort, not the default.
@@ -23,7 +23,7 @@ pip install -e .            # extras: [remote] QR code for pairing, [claude] Cla
 ```
 
 Open a new terminal later? Run `source .venv/bin/activate` in the project folder first, or call
-`.venv/bin/macpilot` directly.
+`.venv/bin/saarthi` directly.
 
 Then put your settings in a `.env` file in the project folder (see [Configuration](#configuration)).
 
@@ -36,13 +36,13 @@ Give the app you run it from (Terminal, iTerm, VS Code) these permissions in
 ## Use
 
 ```bash
-macpilot "open safari"                                   # rule, no AI
-macpilot "volume 30"
-macpilot --auto "make a note called Groceries with milk and eggs"
-macpilot --dry-run "turn on do not disturb"              # shows the plan, changes nothing
-macpilot --screen-only "draw a cat in excalidraw"        # straight to screenshots
-macpilot --screen claude "..."                           # Claude computer use for the screen route
-macpilot-report                                          # pass rate, time and cost per route and model
+saarthi "open safari"                                   # rule, no AI
+saarthi "volume 30"
+saarthi --auto "make a note called Groceries with milk and eggs"
+saarthi --dry-run "turn on do not disturb"              # shows the plan, changes nothing
+saarthi --screen-only "draw a cat in excalidraw"        # straight to screenshots
+saarthi --screen claude "..."                           # Claude computer use for the screen route
+saarthi-report                                          # pass rate, time and cost per route and model
 ```
 
 Without `--auto`, every action that changes something asks first. Some actions ask even with
@@ -51,7 +51,7 @@ Without `--auto`, every action that changes something asks first. Some actions a
 - buttons and menus named like Delete, Send, Buy, Sign Out
 - delete key combos
 
-Run `macpilot --help` for every option.
+Run `saarthi --help` for every option.
 
 ### Menu-bar app
 
@@ -66,20 +66,20 @@ and opening an unsigned download are covered in [docs/mac-app.md](docs/mac-app.m
 
 ### Remote control from your phone
 
-`macpilot serve --tailscale` gives your phone a control page, from anywhere, over your private Tailscale network:
+`saarthi serve --tailscale` gives your phone a control page, from anywhere, over your private Tailscale network:
 - type or speak a task
 - watch the screen
 - approve risky steps
 - press **STOP**
 
-To try it at home first, `macpilot serve --lan` works on the same Wi-Fi with no setup.
+To try it at home first, `saarthi serve --lan` works on the same Wi-Fi with no setup.
 
 **Full guide:** [docs/remote.md](docs/remote.md). It covers Tailscale setup, pairing, an end-to-end
 test checklist, security, and troubleshooting.
 
 ### Configuration
 
-macpilot reads a `.env` file from the current folder or a parent folder. Variables already set in
+saarthi reads a `.env` file from the current folder or a parent folder. Variables already set in
 your shell override it, and command-line flags override both. `.env` is git-ignored. Commit a copy
 with the values blanked as `.env.example`.
 
@@ -87,17 +87,17 @@ with the values blanked as `.env.example`.
 # .env
 OPENAI_API_KEY=sk-...                # required for the planner and the OpenAI screen route
 OPENAI_MODEL=gpt-6.1-terra           # default
-MACPILOT_EFFORT=low                  # planner reasoning effort: low | medium | high
-MACPILOT_SCREEN=openai               # screen route backend: openai | claude
-ANTHROPIC_API_KEY=                   # only for MACPILOT_SCREEN=claude (or run `ant auth login`)
-MACPILOT_CLAUDE_MODEL=claude-opus-5-5
-MACPILOT_RUNS=runs                   # where logs, results.jsonl and recipes.json go
-MACPILOT_OVERLAY=1                   # 0 turns off the on-screen trail and highlights
-MACPILOT_PORT=8765                   # macpilot serve: local port
-MACPILOT_NTFY_URL=                   # macpilot serve: optional push alerts, https://ntfy.sh/<random-topic>
-MACPILOT_CONFIG_DIR=~/.config/macpilot   # where paired-phone sessions are kept
-MACPILOT_API_TIMEOUT=90              # seconds per model call before retrying
-MACPILOT_REVIEW=0                    # 1 = ask "did it work?" after each task
+SAARTHI_EFFORT=low                  # planner reasoning effort: low | medium | high
+SAARTHI_SCREEN=openai               # screen route backend: openai | claude
+ANTHROPIC_API_KEY=                   # only for SAARTHI_SCREEN=claude (or run `ant auth login`)
+SAARTHI_CLAUDE_MODEL=claude-opus-5-5
+SAARTHI_RUNS=runs                   # where logs, results.jsonl and recipes.json go
+SAARTHI_OVERLAY=1                   # 0 turns off the on-screen trail and highlights
+SAARTHI_PORT=8765                   # saarthi serve: local port
+SAARTHI_NTFY_URL=                   # saarthi serve: optional push alerts, https://ntfy.sh/<random-topic>
+SAARTHI_CONFIG_DIR=~/.config/saarthi   # where paired-phone sessions are kept
+SAARTHI_API_TIMEOUT=90              # seconds per model call before retrying
+SAARTHI_REVIEW=0                    # 1 = ask "did it work?" after each task
 ```
 
 ### Recipes
@@ -108,8 +108,8 @@ you ask the same task, word for word, they replay with no model call:
 - **Elements:** buttons and fields are found again by their label, since element ids change every run.
 - **Failures:** a recipe that fails is deleted, and the planner makes a fresh one.
 
-To delete one yourself: `macpilot --forget "the task"`. To be asked "did it work?" after each task,
-and save recipes only for runs you confirm, use `--review` or `MACPILOT_REVIEW=1`.
+To delete one yourself: `saarthi --forget "the task"`. To be asked "did it work?" after each task,
+and save recipes only for runs you confirm, use `--review` or `SAARTHI_REVIEW=1`.
 
 ### Logs
 
@@ -118,7 +118,7 @@ Each run writes `runs/<timestamp>/`:
 - `summary.json`
 - for the screen route, `step_NNN.png` screenshots marked with where it clicked
 
-`runs/results.jsonl` keeps one line per run. Set `--runs-dir` or `MACPILOT_RUNS` to store them elsewhere.
+`runs/results.jsonl` keeps one line per run. Set `--runs-dir` or `SAARTHI_RUNS` to store them elsewhere.
 
 ### Visual overlay
 
@@ -128,7 +128,7 @@ The agent shows its moves on screen:
 - highlight boxes
 - a status pill
 
-These draw in a click-through window that screenshots don't capture. Disable it with `MACPILOT_OVERLAY=0`.
+These draw in a click-through window that screenshots don't capture. Disable it with `SAARTHI_OVERLAY=0`.
 
 ### When something goes wrong
 
@@ -152,9 +152,9 @@ each kind of failure is handled.
 ## Project layout
 
 ```
-macpilot/
-  cli.py            entry point (`macpilot`, `macpilot serve`, `macpilot bridge`)
-  bridge.py         `macpilot bridge`: JSON-lines engine for the menu-bar app (BridgeIO)
+saarthi/
+  cli.py            entry point (`saarthi`, `saarthi serve`, `saarthi bridge`)
+  bridge.py         `saarthi bridge`: JSON-lines engine for the menu-bar app (BridgeIO)
   pipeline.py       the route chain: rules -> recipes -> planner -> screen
   errors.py         plain-language error messages, timeouts, permission checks
   rules.py          route 1: fixed phrases
@@ -170,11 +170,11 @@ macpilot/
   screen.py         capture and coordinate mapping
   console.py        terminal I/O (swap it out for a remote front end)
   runlog.py         run logs and results.jsonl
-  report.py         macpilot-report
+  report.py         saarthi-report
   overlay.py        on-screen drawing (separate AppKit process)
   overlay_client.py talks to the overlay
   remote/
-    server.py       `macpilot serve`: HTTP API, pairing, event stream, live view
+    server.py       `saarthi serve`: HTTP API, pairing, event stream, live view
     session.py      phone-side approvals, Stop, one-task-at-a-time runner
     auth.py         one-time pairing codes and hashed sessions
     system.py       keep-awake, Tailscale, ntfy alerts, screenshots
@@ -190,5 +190,5 @@ tests/              unit tests; no API calls, nothing touches the Mac (remote te
 ```bash
 pip install -e ".[dev]"
 python -m unittest discover -s tests -v
-ruff check macpilot tests
+ruff check saarthi tests
 ```

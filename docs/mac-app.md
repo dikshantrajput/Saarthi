@@ -1,6 +1,6 @@
 # Saarthi: the menu-bar app
 
-Saarthi is a menu-bar app around the macpilot engine, the same one `macpilot "task"` uses. It has:
+Saarthi is a menu-bar app around the same engine the `saarthi "task"` command uses. It has:
 - a task box with a shortcut (default **⌥Space**)
 - a live log
 - approval cards
@@ -32,7 +32,7 @@ The script:
 1. Builds the Swift app with SwiftPM (the package is in `macapp/`).
 2. Downloads a pinned, checksum-verified CPython from
    [python-build-standalone](https://github.com/astral-sh/python-build-standalone).
-3. Installs macpilot and its dependencies into the bundled CPython, then trims and precompiles it.
+3. Installs the Saarthi engine and its dependencies into the bundled CPython, then trims and precompiles it.
 4. Writes `Info.plist` and signs everything.
 5. Checks that the signed engine starts, then makes the DMG.
 
@@ -52,7 +52,7 @@ To run the app from source while you work on the Swift side, skip the bundled Py
 
 ```bash
 swift build --package-path macapp
-MACPILOT_DEV_PYTHON=$PWD/.venv/bin/python macapp/.build/debug/Saarthi
+SAARTHI_DEV_PYTHON=$PWD/.venv/bin/python macapp/.build/debug/Saarthi
 ```
 
 When started this way from a terminal, macOS credits the terminal's permissions, not the app's.
@@ -117,7 +117,7 @@ no restart:
 **What the engine sees** shows the same two checks made from inside the engine process. They should
 match the app's. If they don't, see [Troubleshooting](#troubleshooting).
 
-Apps that macpilot drives with AppleScript (Notes, Mail, Music, System Events) each ask once, the
+Apps that Saarthi drives with AppleScript (Notes, Mail, Music, System Events) each ask once, the
 first time a task uses them. Click **Allow**.
 
 ## Using it
@@ -148,7 +148,7 @@ first time a task uses them. Click **Allow**.
   - **Engine:** restart the engine, open its log, open the runs folder.
 - **Recording mode:** leaves the on-screen trail and highlights visible to screen recordings. It's off
   by default, because when it's on, the model's screenshots can show them too.
-- **Phone remote:** runs the same server as `macpilot serve` inside the app. Phone and desktop
+- **Phone remote:** runs the same server as `saarthi serve` inside the app. Phone and desktop
   share one task queue, and approvals can be answered from either. Pairing shows a QR code. Setup
   and security are in [remote.md](remote.md). Approvals time out after 2 minutes while it's on, and
   after 15 minutes otherwise.
@@ -169,12 +169,12 @@ project) aren't shared with the app.
 
 ```
 Saarthi.app (Swift, menu bar)
-  └─ Contents/Resources/python/bin/python3 -I -B -m macpilot bridge     (child process)
+  └─ Contents/Resources/python/bin/python3 -I -B -m saarthi bridge     (child process)
         JSON lines: commands on stdin, events on stdout; stderr → engine.log
-        └─ macpilot/overlay.py                                         (grandchild, on-screen trail)
+        └─ saarthi/overlay.py                                         (grandchild, on-screen trail)
 ```
 
-- `macpilot bridge` (`macpilot/bridge.py`) reuses the remote server's `EventBus` and `Runner`.
+- `saarthi bridge` (`saarthi/bridge.py`) reuses the remote server's `EventBus` and `Runner`.
   `BridgeIO` is `RemoteIO` answered from the app instead of the phone, so the pipeline isn't forked.
   The protocol is documented at the top of `bridge.py`.
 - **Permissions:** the engine is a child of the app, so macOS treats Saarthi.app as the

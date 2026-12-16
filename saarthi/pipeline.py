@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import time
 
-from macpilot.errors import friendly, screen_permission_help, screen_recording_allowed
-from macpilot.macos import screen_locked
-from macpilot.runlog import RunLog, record
+from saarthi.errors import friendly, screen_permission_help, screen_recording_allowed
+from saarthi.macos import screen_locked
+from saarthi.runlog import RunLog, record
 
 
 def _stats_line(stats: dict) -> str:
@@ -25,7 +25,7 @@ def run_task(task: str, args, io) -> dict:
     """Run one task through the routes, cheapest first. Used by the terminal and by the
     remote server alike; `io` decides where messages and approvals go.
     Returns a summary dict (route, outcome, final_text, verdict, ...)."""
-    from macpilot.recipes import RecipeBook, replay
+    from saarthi.recipes import RecipeBook, replay
     book = RecipeBook(args.runs_dir / "recipes.json")
     started = time.time()
     use_ai_routes = not args.screen_only
@@ -37,7 +37,7 @@ def run_task(task: str, args, io) -> dict:
 
     # 1. rules ------------------------------------------------------------- #
     if use_ai_routes and not args.no_rules:
-        from macpilot.rules import match_rule
+        from saarthi.rules import match_rule
         rule = match_rule(task)
         if rule is not None:
             if args.dry_run:
@@ -56,11 +56,11 @@ def run_task(task: str, args, io) -> dict:
             io.say("[rules] falling through to the AI")
 
     if not args.dry_run:
-        from macpilot.keyboard import require_accessibility
+        from saarthi.keyboard import require_accessibility
         require_accessibility()
     ax = None
     if use_ai_routes:
-        from macpilot.accessibility import AX
+        from saarthi.accessibility import AX
         ax = AX()
 
     # 2. recipes ----------------------------------------------------------- #
@@ -96,7 +96,7 @@ def run_task(task: str, args, io) -> dict:
     route, stats, text, outcome = "screen", {}, "", "escalate"
     log = RunLog(args.runs_dir, task, args.model)
     if use_ai_routes:
-        from macpilot.planner import run_planner
+        from saarthi.planner import run_planner
         route = "planner"
         io.say(f"[planner] {args.model} (effort {args.effort}); logging to {log.dir}"
                + ("  (DRY RUN)" if args.dry_run else ""))
@@ -122,9 +122,9 @@ def run_task(task: str, args, io) -> dict:
             io.say(f"[screen] handing over: {text}")
             route = "planner->screen"
         if args.screen == "claude":
-            from macpilot.screen_claude import run_screen_claude as run_screen
+            from saarthi.screen_claude import run_screen_claude as run_screen
         else:
-            from macpilot.screen_openai import run_screen_openai as run_screen
+            from saarthi.screen_openai import run_screen_openai as run_screen
         screen_model = args.claude_model if args.screen == "claude" else args.model
         if not screen_recording_allowed():
             outcome, text = "error", screen_permission_help()
@@ -169,6 +169,6 @@ def run_task(task: str, args, io) -> dict:
             and stats.get("steps") and not args.no_recipes):
         book.save(task, stats["steps"])
         io.say(f"Saved as a recipe ({len(stats['steps'])} steps): the same task will replay with no AI. "
-               f"Undo: macpilot --forget {task!r}")
+               f"Undo: saarthi --forget {task!r}")
     return summary
 

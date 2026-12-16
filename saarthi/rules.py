@@ -11,7 +11,7 @@ import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from macpilot.macos import (
+from saarthi.macos import (
     BROWSERS,
     SEARCH_URLS,
     app_running,

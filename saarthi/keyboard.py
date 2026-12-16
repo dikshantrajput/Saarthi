@@ -88,7 +88,7 @@ def require_accessibility() -> None:
     """macOS silently drops synthetic clicks/keys unless the app running Python
     (Terminal, iTerm, VS Code...) has Accessibility permission. Fail loudly instead."""
     if not accessibility_trusted():
-        from macpilot.errors import in_app
+        from saarthi.errors import in_app
         if in_app():
             sys.exit("Accessibility permission is missing for Saarthi, so clicks and keys would be ignored. "
                      "Open Saarthi's setup screen (menu-bar icon) and turn it on.")

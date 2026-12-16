@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import time
 
-from macpilot import overlay_client as fx
-from macpilot.errors import API_RETRIES, API_TIMEOUT
-from macpilot.keyboard import Modifiers, parse_combo, press_combo, type_text
-from macpilot.runlog import describe
-from macpilot.safety import RISKY_KEYS
-from macpilot.screen import MEDIA_TYPE, Screen, img_b64
+from saarthi import overlay_client as fx
+from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.keyboard import Modifiers, parse_combo, press_combo, type_text
+from saarthi.runlog import describe
+from saarthi.safety import RISKY_KEYS
+from saarthi.screen import MEDIA_TYPE, Screen, img_b64
 
 # Rough USD per million tokens: input, output, cache read, cache write (5 min)
 PRICES = {

@@ -13,10 +13,10 @@ from __future__ import annotations
 import json
 import time
 
-from macpilot import overlay_client as fx
-from macpilot.console import ConsoleIO
-from macpilot.errors import API_RETRIES, API_TIMEOUT
-from macpilot.tools import (
+from saarthi import overlay_client as fx
+from saarthi.console import ConsoleIO
+from saarthi.errors import API_RETRIES, API_TIMEOUT
+from saarthi.tools import (
     BY_ELEMENT,
     PLANNER_PROMPT,
     QUIET,
@@ -60,7 +60,7 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
         from openai import OpenAI
         client = OpenAI(timeout=API_TIMEOUT, max_retries=API_RETRIES)
     if ax is None:
-        from macpilot.accessibility import AX
+        from saarthi.accessibility import AX
         ax = AX()
     io = io or ConsoleIO(args.auto)
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[])

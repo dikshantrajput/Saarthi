@@ -1,4 +1,4 @@
-// macpilot phone page. Server text is only ever inserted with textContent (never innerHTML).
+// saarthi phone page. Server text is only ever inserted with textContent (never innerHTML).
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -8,7 +8,7 @@ async function api(path, body) {
   const opts = body === undefined
     ? { credentials: "same-origin" }
     : { method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Macpilot": "1" }, body: JSON.stringify(body) };
+        headers: { "Content-Type": "application/json", "X-Saarthi": "1" }, body: JSON.stringify(body) };
   const r = await fetch(path, opts);
   let data = {};
   try { data = await r.json(); } catch (_) { /* empty body */ }
@@ -44,7 +44,7 @@ function setMac(s) {
 // ---- prompts (approvals and "did it work?") ---------------------------------
 
 function attention(on) {
-  document.title = on ? "(!) macpilot" : "macpilot";
+  document.title = on ? "(!) saarthi" : "saarthi";
   if (on && navigator.vibrate) navigator.vibrate([120, 60, 120]);
 }
 

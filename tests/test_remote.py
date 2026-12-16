@@ -10,9 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from macpilot.remote import server as srvmod
-from macpilot.remote.auth import Auth
-from macpilot.remote.session import EventBus, RemoteIO, Runner
+from saarthi.remote import server as srvmod
+from saarthi.remote.auth import Auth
+from saarthi.remote.session import EventBus, RemoteIO, Runner
 
 
 class RemoteIOTests(unittest.TestCase):
@@ -144,7 +144,7 @@ class ServerTests(unittest.TestCase):
     def test_page_is_public_but_api_needs_pairing(self):
         status, headers, body = self.req("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"macpilot", body)
+        self.assertIn(b"saarthi", body)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         self.assertEqual(self.req("GET", "/api/state")[0], 401)
         self.assertEqual(self.req("GET", "/api/state", cookie="mp_session=guess")[0], 401)
@@ -156,8 +156,8 @@ class ServerTests(unittest.TestCase):
         cookie, code = self.pair()
         self.assertEqual(self.req("GET", f"/pair?code={code}")[0], 403)   # reused
         self.assertEqual(self.req("GET", "/pair?code=wrong")[0], 403)
-        with mock.patch("macpilot.macos.screen_locked", return_value=False), \
-             mock.patch("macpilot.macos.frontmost_app", return_value="Finder"):
+        with mock.patch("saarthi.macos.screen_locked", return_value=False), \
+             mock.patch("saarthi.macos.frontmost_app", return_value="Finder"):
             status, _, body = self.req("GET", "/api/state", cookie=cookie)
         self.assertEqual(status, 200)
         self.assertFalse(json.loads(body)["running"])
@@ -167,13 +167,13 @@ class ServerTests(unittest.TestCase):
     def test_posts_need_custom_header_and_same_origin(self):
         cookie, _ = self.pair()
         self.assertEqual(self.req("POST", "/api/task", {"task": "x"}, cookie)[0], 403)
-        bad_origin = {"X-Macpilot": "1", "Origin": "https://evil.example"}
+        bad_origin = {"X-Saarthi": "1", "Origin": "https://evil.example"}
         self.assertEqual(self.req("POST", "/api/task", {"task": "x"}, cookie, bad_origin)[0], 403)
         self.assertEqual(self.ran, [])
 
     def test_task_with_phone_approval_end_to_end(self):
         cookie, _ = self.pair()
-        h = {"X-Macpilot": "1", "Origin": f"http://127.0.0.1:{self.port}", "Host": f"127.0.0.1:{self.port}"}
+        h = {"X-Saarthi": "1", "Origin": f"http://127.0.0.1:{self.port}", "Host": f"127.0.0.1:{self.port}"}
         status, _, _ = self.req("POST", "/api/task", {"task": "clean up", "auto": True}, cookie, h)
         self.assertEqual(status, 200)
         pending = None
@@ -195,7 +195,7 @@ class ServerTests(unittest.TestCase):
 
     def test_logout_revokes_session(self):
         cookie, _ = self.pair()
-        h = {"X-Macpilot": "1"}
+        h = {"X-Saarthi": "1"}
         self.assertEqual(self.req("POST", "/api/logout", {}, cookie, h)[0], 200)
         self.assertEqual(self.req("GET", "/api/state", cookie=cookie)[0], 401)
 
@@ -230,8 +230,8 @@ class LanModeTests(unittest.TestCase):
 
     def test_lan_login_is_refused_outside_lan_mode_and_ignores_tailscale_header(self):
         with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch("macpilot.macos.screen_locked", return_value=False), \
-             mock.patch("macpilot.macos.frontmost_app", return_value=""):
+             mock.patch("saarthi.macos.screen_locked", return_value=False), \
+             mock.patch("saarthi.macos.frontmost_app", return_value=""):
             srv, app = self._serve(tmp, lan=True)
             code = app.auth.new_pairing_code()
             _, cookie = self._get(srv, f"/pair?code={code}", {"Tailscale-User-Login": "fake@x.com"})

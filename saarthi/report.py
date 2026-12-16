@@ -1,7 +1,7 @@
 """Summarise runs/results.jsonl: success rate, time and cost per route and model.
 
 Routes: rules (no AI) | recipe (no AI) | planner | planner->screen | screen
-Usage:  macpilot-report [runs-dir]
+Usage:  saarthi-report [runs-dir]
 """
 
 from __future__ import annotations

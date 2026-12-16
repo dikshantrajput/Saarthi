@@ -4,11 +4,11 @@ from unittest import mock
 
 from fakes import ARGS, FakeAX, FakeClient, Log, SilentIO, call
 
-from macpilot import planner
+from saarthi import planner
 
 
-@mock.patch("macpilot.planner.time.sleep", lambda s: None)
-@mock.patch("macpilot.planner.fx.status", lambda *a, **k: None)
+@mock.patch("saarthi.planner.time.sleep", lambda s: None)
+@mock.patch("saarthi.planner.fx.status", lambda *a, **k: None)
 class PlannerLoop(unittest.TestCase):
     def run_planner(self, replies, ax=None, io=None, task="t"):
         client = FakeClient(replies)

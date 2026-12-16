@@ -1,6 +1,6 @@
 # Remote control from your phone
 
-`macpilot serve` runs a small web server on your Mac and gives your phone a control page:
+`saarthi serve` runs a small web server on your Mac and gives your phone a control page:
 - **Tasks:** type a task, or speak it.
 - **Live view:** watch the Mac's screen, about one frame a second.
 - **Approvals:** allow or deny risky steps.
@@ -11,7 +11,7 @@ encrypted network between your own devices, so it works from anywhere, with no r
 nothing exposed to the public internet.
 
 ```
-phone (Safari/Chrome) ──HTTPS over Tailscale──▶ tailscale serve ──▶ macpilot serve (127.0.0.1:8765) ──▶ your Mac
+phone (Safari/Chrome) ──HTTPS over Tailscale──▶ tailscale serve ──▶ saarthi serve (127.0.0.1:8765) ──▶ your Mac
 ```
 
 - [Requirements](#requirements)
@@ -27,8 +27,8 @@ phone (Safari/Chrome) ──HTTPS over Tailscale──▶ tailscale serve ──
 
 ## Requirements
 
-- macpilot installed and working locally. See the [README](../README.md); `macpilot --dry-run "volume 30"` should work.
-- The app that runs macpilot (Terminal, iTerm or VS Code) has **Accessibility** and **Screen
+- saarthi installed and working locally. See the [README](../README.md); `saarthi --dry-run "volume 30"` should work.
+- The app that runs Saarthi (Terminal, iTerm or VS Code) has **Accessibility** and **Screen
   Recording** permission (System Settings → Privacy & Security). Restart it after granting them.
 - A free Tailscale account. The Personal plan covers one person's phone and Mac.
 - Optional: `pip install -e ".[remote]"` so the pairing link is also shown as a QR code.
@@ -56,13 +56,13 @@ phone (Safari/Chrome) ──HTTPS over Tailscale──▶ tailscale serve ──
 
 ```bash
 cd ~/javris/computer-agent && source .venv/bin/activate
-macpilot serve --tailscale --allow-user you@example.com          # the email you sign in to Tailscale with
+saarthi serve --tailscale --allow-user you@example.com          # the email you sign in to Tailscale with
 ```
 
 It prints something like:
 
 ```
-macpilot remote on https://your-mac.tail1234.ts.net   (0 paired device(s))
+saarthi remote on https://your-mac.tail1234.ts.net   (0 paired device(s))
 Pair your phone (link works once, for 10 minutes):
   https://your-mac.tail1234.ts.net/pair?code=...
 <QR code>
@@ -83,7 +83,7 @@ Useful options:
 | `--max-per-hour N` | 30 | Tasks the phone may start per hour |
 | `--auto` | off | Pre-ticks "auto-approve safe actions" on the phone |
 | `--no-live-view` | off | Never send screenshots to the phone |
-| `--port N` | 8765 | Local port (`MACPILOT_PORT`) |
+| `--port N` | 8765 | Local port (`SAARTHI_PORT`) |
 | `--revoke-all` | | Log out every paired device and exit |
 
 ## Test it end to end
@@ -98,19 +98,19 @@ network. Keep the Mac's lid open and the Mac on power.
 | 3 | Untick it, run `volume 20` | Volume changes immediately (a rule: no AI) |
 | 4 | Turn on **Live**, tick **Auto-approve**, run `show me the wifi settings` | Wi-Fi settings open; you see them in live view |
 | 5 | Answer **Yes** to "Did it work?", then run step 4 again | The log shows `[recipe] replaying ... no AI` |
-| 6 | On the Mac: `echo hi > ~/Desktop/macpilot-test.txt`. On the phone: `delete macpilot-test.txt from my Desktop` | An approval card with ⚠, even with auto-approve on. **Stop task**: the file stays. Run again, **Allow**: it's deleted. |
+| 6 | On the Mac: `echo hi > ~/Desktop/saarthi-test.txt`. On the phone: `delete saarthi-test.txt from my Desktop` | An approval card with ⚠, even with auto-approve on. **Stop task**: the file stays. Run again, **Allow**: it's deleted. |
 | 7 | Run `open excalidraw.com in chrome and draw a house`, watch Live, press **STOP** | Stops before its next step |
 | 8 | Tap **🎤 Speak** | Your words appear in the box |
 | 9 | Lock the Mac (Ctrl+Cmd+Q), run `volume 30` and `what's my battery level` | A 🔒 warning; commands may still work, clicks won't |
 | 10 | Open an old pairing link again | "Pairing link expired or already used" |
 
 Afterwards, on the Mac: `tail runs/remote_audit.jsonl` shows everything the phone did, and
-`macpilot-report` shows the results per route.
+`saarthi-report` shows the results per route.
 
 ## Quick test on your Wi-Fi without Tailscale
 
 ```bash
-macpilot serve --lan
+saarthi serve --lan
 ```
 
 It serves plain HTTP on the Mac's Wi-Fi address (for example `http://192.168.1.2:8765`) to a phone on
@@ -126,7 +126,7 @@ This mode is for testing at home only:
 To get an alert when an approval is waiting or a task finishes, even with the page closed:
 1. Install the [ntfy](https://ntfy.sh) app on your phone and subscribe to a long random topic name
    (anyone who knows the name can read the topic).
-2. Add `MACPILOT_NTFY_URL=https://ntfy.sh/<that-topic>` to `.env` and restart the server.
+2. Add `SAARTHI_NTFY_URL=https://ntfy.sh/<that-topic>` to `.env` and restart the server.
 
 Alerts only say "Approval needed" or "Task finished", because the public ntfy server can read them.
 `--ntfy-details` adds what the action is. Tapping the alert opens the page.
@@ -137,7 +137,7 @@ Alerts only say "Approval needed" or "Task finished", because the public ntfy se
 |---|---|
 | Network | The server listens on `127.0.0.1` only. `tailscale serve` publishes it over HTTPS to your own devices only, never the internet; no router ports to open. |
 | Encryption | Tailscale uses WireGuard between your devices; its relays only pass along data they can't read. |
-| Pairing | A one-time link (10 minutes, single use) gives the browser a random session cookie that the page's scripts can't read (`HttpOnly; SameSite=Strict; Secure`). Only a SHA-256 hash is stored, in `~/.config/macpilot/remote_sessions.json` (mode 600). Logins expire after 30 days of non-use. |
+| Pairing | A one-time link (10 minutes, single use) gives the browser a random session cookie that the page's scripts can't read (`HttpOnly; SameSite=Strict; Secure`). Only a SHA-256 hash is stored, in `~/.config/saarthi/remote_sessions.json` (mode 600). Logins expire after 30 days of non-use. |
 | Who | `--allow-user` also requires your Tailscale login on every request. |
 | Cross-site | Commands must carry a custom header and come from the page's own origin, so other websites can't trigger them. |
 | Actions | Risky actions (delete, send, buy, `rm`, `sudo`, ...) always need a tap, even with auto-approve; no answer = no. |
@@ -158,7 +158,7 @@ Before leaving it running, set a monthly spending limit in OpenAI's billing sett
   wakes the display during a task. A **closed lid still sleeps**, unless the Mac is on power with an
   external display. To be sure, keep the lid open and the Mac plugged in.
 - **Locked screen:** clicks, typing and screenshots can't reach apps. Rules, shell commands and
-  AppleScript may still work, so the screen route is skipped for that task. macpilot will not type
+  AppleScript may still work, so the screen route is skipped for that task. Saarthi will not type
   your password.
 - **Stop** takes effect before the next step. A model call that's already in flight (a few seconds) finishes first.
 
@@ -167,7 +167,7 @@ Before leaving it running, set a monthly spending limit in OpenAI's billing sett
 - **Stop the server:** Ctrl+C in its terminal. This also removes the `tailscale serve` entry.
   Check with `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status`.
 - **Log out one phone:** "Log out this phone" at the bottom of the page.
-- **Log out everything:** `macpilot serve --revoke-all`.
+- **Log out everything:** `saarthi serve --revoke-all`.
 
 ## Troubleshooting
 

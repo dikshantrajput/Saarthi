@@ -12,9 +12,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from macpilot import errors
-from macpilot.bridge import Bridge, BridgeIO, make_bridge_args
-from macpilot.remote.session import EventBus
+from saarthi import errors
+from saarthi.bridge import Bridge, BridgeIO, make_bridge_args
+from saarthi.remote.session import EventBus
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -232,14 +232,14 @@ class ProtocolTests(unittest.TestCase):
         t.join(5)
 
     def test_phone_remote_toggle_shares_the_runner(self):
-        from macpilot.remote import server, system
-        from macpilot.remote.auth import Auth
+        from saarthi.remote import server, system
+        from saarthi.remote.auth import Auth
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         b, out, lines, t = start(lambda *a: {})
         with mock.patch.object(server, "Auth", lambda: Auth(Path(tmp.name) / "s.json")), \
              mock.patch.object(system, "keep_system_awake", lambda: None), \
-             mock.patch.dict(os.environ, {"MACPILOT_PORT": "0"}):
+             mock.patch.dict(os.environ, {"SAARTHI_PORT": "0"}):
             lines.send(cmd="remote", on=True, mode="local")
             on = out.wait(lambda e: e["type"] == "remote" and e.get("on"))
             self.assertIn("/pair?code=", on["pairing_url"])
@@ -259,7 +259,7 @@ class StdoutStaysCleanTests(unittest.TestCase):
         """Anything the engine, a library or a child process prints must not break the protocol."""
         code = (
             "import os, sys\n"
-            "from macpilot import bridge\n"
+            "from saarthi import bridge\n"
             "bridge.restart_overlay = lambda: None\n"
             "bridge.permissions = lambda: {'accessibility': True, 'screen_recording': True}\n"
             "orig = bridge.Bridge.serve\n"
@@ -268,13 +268,13 @@ class StdoutStaysCleanTests(unittest.TestCase):
             "    orig(self, lines)\n"
             "bridge.Bridge.serve = serve\n"
             "bridge.Bridge.__init__.__defaults__ = (None, bridge.make_bridge_args, None, bridge.permissions)\n"
-            "from macpilot.cli import main; main(['bridge'])\n"
+            "from saarthi.cli import main; main(['bridge'])\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             p = subprocess.run([sys.executable, "-c", code], input='{"cmd":"ping"}\n', capture_output=True,
                                text=True, timeout=60, cwd=tmp,
-                               env={**os.environ, "PYTHONPATH": str(ROOT), "MACPILOT_OVERLAY": "0",
-                                    "MACPILOT_RUNS": tmp})
+                               env={**os.environ, "PYTHONPATH": str(ROOT), "SAARTHI_OVERLAY": "0",
+                                    "SAARTHI_RUNS": tmp})
         self.assertEqual(p.returncode, 0, p.stderr)
         types = [json.loads(line)["type"] for line in p.stdout.splitlines()]
         self.assertEqual(types, ["ready", "pong"])
@@ -286,10 +286,10 @@ class InAppMessagesTests(unittest.TestCase):
     def test_messages_point_at_the_app(self):
         import openai
         e = openai.OpenAIError("The api_key client option must be set")
-        with mock.patch.dict(os.environ, {"MACPILOT_APP": "1"}):
+        with mock.patch.dict(os.environ, {"SAARTHI_APP": "1"}):
             self.assertIn("Saarthi Settings", errors.friendly(e))
             self.assertIn("turn on Saarthi", errors.screen_permission_help())
-        with mock.patch.dict(os.environ, {"MACPILOT_APP": ""}):
+        with mock.patch.dict(os.environ, {"SAARTHI_APP": ""}):
             self.assertIn(".env", errors.friendly(e))
 
 

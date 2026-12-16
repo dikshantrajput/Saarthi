@@ -1,5 +1,5 @@
 """Per-run logs: runs/<timestamp>/ with screenshots, actions.jsonl and summary.json,
-plus one line per run in runs/results.jsonl (read by `macpilot-report`)."""
+plus one line per run in runs/results.jsonl (read by `saarthi-report`)."""
 
 from __future__ import annotations
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import time
 
-from macpilot import overlay_client as fx
-from macpilot.keyboard import press_combo, type_text
-from macpilot.macos import (
+from saarthi import overlay_client as fx
+from saarthi.keyboard import press_combo, type_text
+from saarthi.macos import (
     HOME,
     app_dictionary,
     find_files,
@@ -17,7 +17,7 @@ from macpilot.macos import (
     osascript,
     sh,
 )
-from macpilot.safety import risk_reason
+from saarthi.safety import risk_reason
 
 
 def fn(name: str, description: str, props: dict) -> dict:

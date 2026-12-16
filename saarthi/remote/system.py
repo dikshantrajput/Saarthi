@@ -89,14 +89,14 @@ def tailscale_unserve(ts: str) -> None:
 # ---- push alerts (optional) -------------------------------------------------- #
 
 def make_notifier(url: str | None, click_url: str | None, details: bool):
-    """Push alerts through ntfy (https://ntfy.sh or your own server): set MACPILOT_NTFY_URL to
+    """Push alerts through ntfy (https://ntfy.sh or your own server): set SAARTHI_NTFY_URL to
     https://ntfy.sh/<long-random-topic> and subscribe to that topic in the ntfy phone app.
     Only a generic title is sent unless details=True, since a public ntfy server can read it."""
     if not url:
         return None
 
     def notify(title: str, body: str) -> None:
-        msg = body if details else "Open macpilot."
+        msg = body if details else "Open saarthi."
         req = urllib.request.Request(url, data=msg.encode(), method="POST",
                                      headers={"Title": title, "Priority": "high", "Tags": "computer"})
         if click_url:

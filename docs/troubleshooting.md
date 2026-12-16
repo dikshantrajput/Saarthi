@@ -1,6 +1,6 @@
 # Errors and troubleshooting
 
-macpilot is built to fail in a clear sentence that says what to do, not with a stack trace. This
+saarthi is built to fail in a clear sentence that says what to do, not with a stack trace. This
 page lists what can go wrong, what you'll see, and how it's handled.
 
 ## How errors are handled
@@ -12,14 +12,14 @@ page lists what can go wrong, what you'll see, and how it's handled.
 | An element **changed or disappeared** between listing and pressing | Refused before acting ("element [3] changed from 'Save' to 'Delete'"), so nothing wrong is clicked. |
 | A **saved recipe** fails | The recipe is deleted and the planner handles the task fresh. |
 | An **API call** fails (key, model, credits, network) | Connection errors, rate limits and server errors are retried 3 times with backoff. If it still fails, the task ends with a one-line explanation. It does **not** fall through to the screen route, which would hit the same error and cost more. |
-| A model call **hangs** | Each call is limited to 90 s (`MACPILOT_API_TIMEOUT`), and then retried. |
+| A model call **hangs** | Each call is limited to 90 s (`SAARTHI_API_TIMEOUT`), and then retried. |
 | **Screen Recording** permission is missing | The screen route doesn't start. It would only see the wallpaper and click blindly. |
-| **Accessibility** permission is missing | macpilot exits with the steps to fix it. Without it, macOS silently ignores clicks and keys. |
+| **Accessibility** permission is missing | Saarthi exits with the steps to fix it. Without it, macOS silently ignores clicks and keys. |
 | You **reject** an action | With a reason, the model gets the reason and tries another way. With no reason, the task stops. |
 | **Ctrl+C**, phone **STOP**, or the mouse slammed into a **screen corner** | The task stops before its next action, and the run is saved as "aborted". |
 | The **overlay** can't start | Ignored: the agent works without the trail and highlights. |
 
-Every run ends with an **outcome** in `runs/results.jsonl` and `macpilot-report`:
+Every run ends with an **outcome** in `runs/results.jsonl` and `saarthi-report`:
 
 | Outcome | Meaning |
 |---|---|
@@ -38,7 +38,7 @@ Every run ends with an **outcome** in `runs/results.jsonl` and `macpilot-report`
 
 | Message | Fix |
 |---|---|
-| `zsh: command not found: macpilot` | `source .venv/bin/activate` in the project folder, or run `.venv/bin/macpilot` |
+| `zsh: command not found: saarthi` | `source .venv/bin/activate` in the project folder, or run `.venv/bin/saarthi` |
 | `Accessibility permission is missing ...` | System Settings → Privacy & Security → Accessibility: turn on your terminal app (or VS Code), then quit and reopen it |
 | `Screen Recording permission is missing ...` | System Settings → Privacy & Security → Screen & System Audio Recording: same as above |
 | Clicks do nothing, no error | Same Accessibility fix. If you run from VS Code, permissions can be lost when it runs from a temporary location; move VS Code to /Applications. |
@@ -54,7 +54,7 @@ Every run ends with an **outcome** in `runs/results.jsonl` and `macpilot-report`
 | `... out of credits or over its spending limit` | Add credit, or raise the limit in OpenAI billing |
 | `... rate limit hit, even after retries` | Wait a minute; lower `--max-per-hour` for phone use |
 | `Can't reach OpenAI` | No internet on the Mac, or a VPN/proxy blocking it |
-| `... didn't answer within 90s` | Slow or overloaded; try again, or set `MACPILOT_API_TIMEOUT=180` |
+| `... didn't answer within 90s` | Slow or overloaded; try again, or set `SAARTHI_API_TIMEOUT=180` |
 | `... server problem` | The provider is having issues; try again later |
 | `The model 'X' can't do this request` | Usually the model doesn't support the computer-use tool: use another model for the screen route |
 | `No Anthropic API key found` | Only for `--screen claude`: run `ant auth login` or set `ANTHROPIC_API_KEY` |
@@ -81,4 +81,4 @@ See the troubleshooting table in [remote.md](remote.md#troubleshooting).
 - `runs/<timestamp>/summary.json`: the outcome and final message
 - `runs/<timestamp>/step_NNN.png`: what the screen route saw, with click markers
 - `runs/remote_audit.jsonl`: everything done from the phone
-- `macpilot-report`: pass rates and timing across runs
+- `saarthi-report`: pass rates and timing across runs
