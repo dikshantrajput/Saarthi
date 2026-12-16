@@ -48,10 +48,9 @@ DEFAULT_LEVEL = "normal"
 GAP = {"chatty": 6.0, "normal": 10.0}       # seconds between milestones
 GRACE = {"chatty": 4.0, "normal": 6.0}      # no milestones before this: short tasks stay quiet
 FINDING_GAP = 3.0       # findings are the point: they only wait for the line before to finish
-SLOW_GAP = 4.0
 SLOW_STEP_SECS = 6.0
 LONG_TASK_SECS = 30.0
-LONG_GIVE_UP_SECS = 45.0  # the long line was held back (the person talking) this long: skip it
+LONG_GIVE_UP_SECS = 45.0  # the long line couldn't be said by then (another line kept it waiting): skip it
 STALE_SECS = 12.0       # a milestone not said by then is out of date
 TALKING_MAX_SECS = 30.0  # a front end that said "talking" and went quiet: don't stay silent for ever
 LONG_RESULT_SECS = 10.0  # a plain result is worth saying after a task this long (the person looked away)
@@ -82,23 +81,36 @@ def screen_milestone(io, text: str) -> None:
         io.tell(line, "milestone")
 
 
-def rest_of_answer(answer: str, said: int) -> str:
-    """The final line when `said` findings were already said aloud: only what's new."""
+def rest_of_answer(answer: str, said: set[int]) -> str:
+    """The final line when some findings were already said aloud: only what's new. Finding i
+    stands for answer item i (the planner reports them in the answer's order)."""
     items = [ln for ln in (answer or "").splitlines() if _BULLET.match(ln)]
     if not items:
         return "That's everything; the full answer is on screen."
     n = len(items)
-    if said >= n:
+    rest = [it for i, it in enumerate(items) if i not in said]
+    if not rest:
         head = "That's it" if n == 1 else "That's both" if n == 2 else f"That's all {_NUMBERS.get(n, n)}"
         return f"{head}; the full text is on screen."
-    rest = spoken_answer("\n".join(items[said:]))
-    more = n - said
-    tail = "" if rest.endswith("on screen.") else " The full text is on screen."
-    return f"And {more} more: {rest}{tail}"
+    spoken = spoken_answer("\n".join(rest))
+    tail = "" if spoken.endswith("on screen.") else " The full text is on screen."
+    return f"And {'one' if len(rest) == 1 else len(rest)} more: {spoken}{tail}"
+
+
+def said_indices(findings: list[str], said: list[str]) -> set[int]:
+    """Which findings (by position) were said aloud."""
+    left = list(said)
+    out = set()
+    for i, f in enumerate(findings):
+        if f in left:
+            left.remove(f)
+            out.add(i)
+    return out or set(range(len(said)))  # findings unknown (an old event): assume the first ones
 
 
 def final_line(ev: dict, said: list[str]) -> tuple[str, bool]:
-    """(text, important) for a task_end event. Empty text: say nothing (the person stopped it)."""
+    """(text, important) for a task_end event. Empty text: say nothing (the person stopped it).
+    ev["findings"]: every finding of the task, in order; `said`: the ones said aloud."""
     s = ev.get("summary") or {}
     outcome = s.get("outcome") or ""
     if not outcome or outcome in ("stopped", "aborted", "rejected"):
@@ -109,7 +121,7 @@ def final_line(ev: dict, said: list[str]) -> tuple[str, bool]:
     answer = (s.get("answer") or "").strip()
     if answer:
         if said:
-            return rest_of_answer(answer, len(said)), True
+            return rest_of_answer(answer, said_indices(ev.get("findings") or [], said)), True
         return ev.get("spoken_answer") or spoken_answer(answer), True
     if s.get("actions") == 0 and (s.get("model_calls") or 0) > 0:  # a reply ("hey"): all of it
         return (s.get("final_text") or "")[:240], True
@@ -190,6 +202,10 @@ class Narrator:
         with self._lock:
             return list(self.t["said_findings"]) if self.t else []
 
+    def findings(self) -> list[str]:
+        with self._lock:
+            return list(self.t["findings"]) if self.t else []
+
     def state(self) -> dict:
         with self._lock:
             return {"level": self.level, "quiet": sorted(self._quiet)}
@@ -221,6 +237,7 @@ class Narrator:
                 if not self.hushed(now):
                     self._say("approval", ev.get("spoken") or ev.get("intent") or "Allow this step?", now)
             elif t == "task_end":
+                ev.setdefault("findings", list(self.t["findings"]))
                 text, important = final_line(ev, ev.get("said_findings") or self.t["said_findings"])
                 if text and not self.hushed(now):
                     self._say("final", text, now, important=important)
@@ -245,7 +262,8 @@ class Narrator:
             return
         if n in steps:
             return
-        steps[n] = {"at": now, "app": ev.get("app"), "slow": False}
+        # a step that is slow by nature (the whole screen route) never gets a slow line
+        steps[n] = {"at": now, "app": ev.get("app"), "slow": bool(ev.get("long_step"))}
         if ev.get("phase") and ev.get("text"):
             last = self.t["last"]
             if last is None or now - last >= GAP.get(self.level, 0):  # only when nothing was said for a while
@@ -273,7 +291,7 @@ class Narrator:
         if p["kind"] == "finding":
             ready = since >= FINDING_GAP
         elif p["kind"] == "slow":
-            ready = since >= SLOW_GAP
+            ready = since >= GAP.get(self.level, 0)
         else:
             if now - p["at"] > STALE_SECS:
                 self.t["pending"] = None
@@ -301,17 +319,22 @@ class Narrator:
                 if not s["slow"] and now - s["at"] >= SLOW_STEP_SECS:
                     s["slow"] = True
                     line = slow_line(s["app"])
+                    if line in t.setdefault("slow_said", set()):
+                        continue  # once per app and task: the second time it's news to nobody
+                    t["slow_said"].add(line)
                     self.bus.publish("tell", kind="slow", text=line)
                     self._offer("slow", line, now)
+            self._flush(now)  # a waiting finding goes before the long-task line
             elapsed = now - t["start"]
             if not t["long_shown"] and elapsed >= LONG_TASK_SECS:
                 t["long_shown"] = True
                 self.bus.publish("tell", kind="long", text=LONG_LINE)
             if not t["long"] and elapsed >= LONG_TASK_SECS:
-                last = t["last"]
-                if self.level == "quiet" or elapsed >= LONG_GIVE_UP_SECS:
-                    t["long"] = True
-                elif not self.hushed(now) and (last is None or now - last >= FINDING_GAP):
+                if self.level == "quiet" or elapsed >= LONG_GIVE_UP_SECS or self.hushed(now):
+                    t["long"] = True  # held back is out of date: never said later
+                elif t["pending"] is not None and t["pending"]["kind"] == "finding":
+                    pass  # after the finding
+                elif not self.hushed(now) and (t["last"] is None or now - t["last"] >= FINDING_GAP):
                     t["long"] = True
                     if t["pending"] is not None and t["pending"]["kind"] != "finding":
                         t["pending"] = None

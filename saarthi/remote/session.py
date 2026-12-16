@@ -303,7 +303,8 @@ class Runner:
             said = self.narrator.said_findings() if self.narrator else []
             self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
                              spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""),
-                             problem=problem, fix=fix, via=via, said_findings=said)
+                             problem=problem, fix=fix, via=via, said_findings=said,
+                             findings=self.narrator.findings() if self.narrator else [])
             with self._lock:
                 self.task = None
                 self._finishing = True

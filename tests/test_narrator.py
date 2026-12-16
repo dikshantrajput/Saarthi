@@ -145,6 +145,11 @@ class Throttle(Base):
             self.at(s)
         self.assertEqual(self.said("slow"), [(7, "slow", "Gmail's taking a moment to load.")])
         self.assertEqual(narrator.slow_line(None), "This step's taking a moment.")
+        self.pub(20, "step", n=2, text="Opening the next email", state="run", app="Gmail")
+        self.pub(21, "step", n=3, text="Working on the screen", state="run", long_step=True)
+        for s in range(21, 45):
+            self.at(s)
+        self.assertEqual(len(self.said("slow")), 1)   # once per app; never for the screen route's step
 
 
 class ShortTasks(Base):
@@ -295,6 +300,11 @@ class FinalLine(unittest.TestCase):
         self.assertTrue(text.startswith("And 2 more: HDFC Bank: Card statement for November."), text)
         self.assertNotIn("Amagi", text)
         self.assertTrue(text.endswith("on screen."))
+
+    def test_the_unsaid_finding_is_the_one_said_at_the_end(self):
+        ev = {**self.end(answer=EMAILS), "findings": ["Amagi", "HDFC", "Priya"]}
+        text = final_line(ev, ["HDFC", "Priya"])[0]   # the first came while they were talking
+        self.assertTrue(text.startswith("And one more: Amagi: Postal ballot notice."), text)
 
     def test_a_paragraph_answer(self):
         self.assertEqual(final_line(self.end(answer="It will rain at 4 pm."), ["Rain at 4"])[0],
