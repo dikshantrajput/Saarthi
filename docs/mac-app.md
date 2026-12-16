@@ -207,14 +207,16 @@ first time a task uses them. Click **Allow**.
 
   | | What it says |
   |---|---|
-  | **Normal** (default) | "On it" for a spoken task (typed: a chime); a milestone at most every 10 s, none in the first 6 s ("Opening Gmail", "Found 3 unread"); findings as they're found ("First one's from Amagi, about a postal ballot"); "Gmail's taking a moment to load" once when a step runs over 6 s; at 30 s, once, "This one's taking a bit; I'll tell you when it's done" |
+  | **Normal** (default) | "Sure." / "On it." / "Okay." for a spoken task (typed: a chime; nothing for a shortcut rule or a recipe, which ends in about a second); a milestone in goal terms at most every 10 s, none in the first 6 s ("Getting your inbox", "Found 3 unread"); findings as they're found ("First one's from Amagi, about a postal ballot"); once, when a step runs over 6 s, "Still getting your inbox…" (or "Still on it."); at 30 s, once, "This one's taking a bit; I'll tell you when it's done" |
   | **Chatty** | the same, with a milestone about every 6 s |
   | **Quiet** | approvals, errors and the result only |
 
   At the end it says only what's new: "That's all three; the full text is on screen". It says
   nothing while you talk (push to talk, or a live call), and nothing at all while another app is
   using the microphone (a Meet or Zoom call): the pill, the strip and the popover still show every
-  line. Milestones appear in the steps (💬), findings fill a **So far** card that becomes the
+  line. Nothing it says names an app, browser, site, URL, menu or click you didn't name: steps
+  ("Opening … in Google Chrome") are shown, never said, and so is a milestone that names an app.
+  Milestones appear in the steps (💬), findings fill a **So far** card that becomes the
   answer. Esc, Stop or a new task drop whatever was waiting. A task asked on the phone is spoken on
   the phone; one asked here, here. The setting is shared with the phone page. Focus mode isn't
   checked: macOS only tells apps about Focus with an entitlement a self-signed build can't have.
@@ -223,12 +225,15 @@ first time a task uses them. Click **Allow**.
     - approval questions and errors that stop a task, always
     - the answer when the task asked for something: up to 3 items, then "the rest is on screen"
     - a reply ("Hey! How can I help?") in full
-    - a plain result ("Made a note called Groceries") only after a task that took over 10 seconds,
-      when you've likely looked away; a quick one is on screen already, in the strip
+    - for something you can see (a search, the volume, dark mode), the screen is the answer: typed,
+      a chime and the result in the strip; asked by voice, or after a task over 10 seconds, a few
+      words about what you wanted ("Here's Magnus Carlsen.", "Turned it all the way up.")
   - **After every task**: the result of every task too.
   - **Never**.
 
-  The result itself comes from the same narrator. Never the log or the steps, and nothing for a task
+  One rule decides this, in the engine: each line carries `important`; the app only applies this
+  setting on top (not important: the chime, unless *After every task*). The result itself comes
+  from the same narrator. Never the log or the steps, and nothing for a task
   you stopped. **Speaking voice** (Settings → Voice): *OpenAI* (default) says replies in the voice
   picked under Live, with `gpt-4o-mini-tts`: about $0.015 a minute of speech, so a short line costs
   a fraction of a cent (logged in `runs/voice_usage.jsonl` as `tts`: seconds and cost, never the
@@ -265,6 +270,25 @@ Files:
 
 The app doesn't read `.env` files. Recipes saved by the terminal version (`runs/recipes.json` in the
 project) aren't shared with the app.
+
+### Follow-ups
+
+Settings → Voice → **Follow-ups**: *On* (default), *Offers only* (no facts), *Off*. Shared with the
+phone page.
+
+- Now and then, after a task, one short line: the obvious next step as an offer ("Want me to open
+  his latest game?", "Should I reply to the second one?") or one fact that matters ("He's been world
+  number one since 2011."). It comes from the planner's `done` reply (`followup`, at most 15 words,
+  and `followup_task`, what a yes runs), so it costs no extra model call.
+- Never after shortcut rules, recipes or routine tasks, never twice for one task, and not when you
+  asked for something else while the task ran. After "help me with a few things like…" and one
+  thing done: "What's next?".
+- It's said after the result with a short pause (same importance as the result), and shown under
+  the result card. **Yes, do it** runs the offer.
+- After an offer to a task you asked by voice, the mic stays open for about 5 s: say "yes" or "sure"
+  (or the next task). If you don't speak, nothing is sent, so it costs nothing. The offered task
+  shows in the task box for 3 s like any spoken task, then runs with the usual approvals; a risky
+  step still needs a click. "No" drops the offer.
 
 ## Live voice
 

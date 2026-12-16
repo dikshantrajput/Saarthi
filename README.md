@@ -75,10 +75,14 @@ and Hinglish all work, and names you list in Settings stay spelled exactly.
 - **"Yes" / "no"** (or "haan", "nahi") answer *safe* approval questions. **Risky steps never take a
   spoken answer: they need a click or a tap**, so a TV or a stray "yes" can't delete or send anything.
   The engine enforces this, not just the buttons.
-- **Spoken replies:** by default Saarthi says approval questions, errors, and answers to questions (the
-  first few items, then "the rest is on screen") and replies in full; a plain "done" only after a task
-  over 10 seconds. A reply or answer opens the popover on it; other results show briefly in the
-  floating strip. Never the log. *After every task* and *never* are in Settings → Voice
+- **Spoken replies:** Saarthi talks about what you wanted, never how: no app, browser, site, URL,
+  menu or click unless you named it. "search for Magnus Carlsen" gets "Here's Magnus Carlsen.", not
+  "Opened Chrome and searched…". By default it says approval questions, errors, and answers to
+  questions (the first few items, then "the rest is on screen"), and replies in full. For something
+  you can see (a search, the volume, dark mode) the screen is the answer: typed at the Mac, you get a
+  chime and the result on screen; asked by voice, from the phone, or after a task over 10 seconds,
+  a few words ("Turned it all the way up.", "Dark mode's off."). A reply or answer opens the popover
+  on it; other results show briefly in the floating strip. Never the log. *After every task* and *never* are in Settings → Voice
   (and at the bottom of the phone page). In the Mac app, replies are said in the same OpenAI voice as
   Live (`gpt-4o-mini-tts`, about $0.015 a minute of speech) or, in Settings → Voice → *Speaking voice*,
   the Mac's own voice (free, offline; Indian English when there is one). The phone uses its own voice.
@@ -86,18 +90,43 @@ and Hinglish all work, and names you list in Settings stay spelled exactly.
 
 **While a task runs** Saarthi talks a little, so a long task feels short. Setting: *Talk while
 working* (Settings → Voice, and on the phone page):
-- **At once:** a chime, plus "On it" when you asked by voice (typed: chime only).
-- **Milestones, not steps:** "Opening Gmail", "Found 3 unread", at most one every 10 seconds, none
-  in the first 6 seconds (a short task gets the chime and the result only).
+- **At once:** a chime, plus "Sure.", "On it." or "Okay." when you asked by voice (typed: chime
+  only). Nothing at all for a task that ends in about a second (a shortcut rule or a saved recipe):
+  the result line is enough.
+- **Progress toward what you asked, never steps:** "Getting your inbox", "Found 3 unread", at most
+  one every 10 seconds, none in the first 6 seconds (a short task gets the chime and the result
+  only). Steps like "Opening … in Google Chrome" stay in the on-screen step list and are never said.
 - **Findings as they come:** "First one's from Amagi, about a postal ballot", while it opens the
   second email. They also fill the result card as they arrive.
-- **Waits:** "Gmail's taking a moment to load" when a step runs over 6 seconds, and once, at 30
-  seconds, "This one's taking a bit; I'll tell you when it's done".
+- **Waits:** once, when a step runs over 6 seconds, a line about the goal ("Still getting your
+  inbox…", or "Still on it."), and once, at 30 seconds, "This one's taking a bit; I'll tell you
+  when it's done".
 - **The end:** only what it hasn't said yet ("That's all three; the full text is on screen"). A
   notification too, if you've moved to another app.
 - **Silent** (shown, not said) while you talk, and while another app is using the mic (a Meet or
   Zoom call). A new task, Stop or Esc drops anything waiting.
 - **Chatty:** a milestone about every 6 seconds. **Quiet:** only approvals, errors and the result.
+  A task from the phone uses the chatty timing at *Normal*: you can't see the Mac.
+
+**After a task**, now and then, one short line that helps (setting *Follow-ups*: on, offers only,
+off; default on):
+- an offer of the obvious next step, "Want me to open his latest game?", or one fact that matters,
+  "He's been world number one since 2011." Facts only from the page it read, or stable and well
+  known. Never after routine tasks (volume, dark mode, opening an app, media), never twice for one
+  task, and not when you've just asked for something else.
+- it comes in the planner's same `done` reply (no extra model call); shortcut rules and recipes
+  have none, except "What's next?" when you said you had a few things and one is done.
+- it's said after a short pause and shown under the result. **To accept an offer**, say "yes" or
+  "sure": after a task you asked by voice, the mic stays open about 5 seconds (nothing is sent if
+  you don't speak); in a live call it's already listening; typed, click **Yes, do it**. The offered
+  task then runs like any other, with the same approvals: a risky step still needs a click.
+
+**Casual speech hits the fast path.** The polite words around a command ("Hey Saarthi, can you help
+me with a few things like…", "for me", "thanks") are dropped before the shortcut rules look at it,
+so "Hey Sathi, can you help me in few things like open a browser window and then search for Magnus
+Carlsen" is a Google search in about a millisecond, with no model call. "search for X", "google X"
+and "open a browser and search for X" are rules; "search my files for the report" still goes to the
+AI.
 
 One narrator in the engine (`saarthi/narrator.py`) decides all of this; the Mac app, the phone page
 and live voice only say or show its lines. The planner states milestones and findings with a

@@ -143,9 +143,18 @@ themselves after 30 s.
 - **Spoken replies** (`speechSynthesis`, Indian English voice when the phone has one), the same rules as
   the Mac app. **Speak** at the bottom of the page:
   - *when it matters* (default): approval questions and errors, always; the answer to a question (up
-    to 3 items, then "the rest is on screen"), or a reply ("hey") in full; a plain "done" only after a task over 10 seconds, or
-    when the page isn't in front.
+    to 3 items, then "the rest is on screen"), or a reply ("hey") in full; for tasks from the phone,
+    a few words about the result ("Here's Magnus Carlsen."), since you can't see the Mac. Never the
+    app, browser or clicks. Lines that aren't worth words get the chime instead.
   - *after every task*, or *never*.
+
+  While a task from the phone runs, milestones come a little more often than at the Mac (the
+  *chatty* timing), still about the goal ("Getting your inbox"), never the steps.
+- **Follow-ups:** sometimes one short line after the result: an offer ("Want me to open his latest
+  game?") or one fact. It shows under the result; **Yes, do it** runs the offer (with the usual
+  approvals), or tap 🎤 and say "yes" within 30 s. *Follow-ups* (on, offers only, off) is at the
+  bottom of the page, shared with the Mac. `GET /api/state` has `"followups"`; `POST /api/narrator`
+  takes `{"followups": "on" | "offers" | "off"}`.
 
   It never reads the log or the steps, says nothing for a task you stopped, and stops talking when a
   task starts, you press STOP, or you start recording. 🔈 at the top mutes it. On iPhone, speech works
