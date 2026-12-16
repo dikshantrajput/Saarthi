@@ -2,10 +2,18 @@
 
 Matching is pure: match_rule() returns what would run without running it,
 so --dry-run and the tests never touch the Mac.
+
+People talk to it casually ("Hey Sathi, can you help me with a few things like open a browser and
+search for Magnus Carlsen"), so the polite words around a command are dropped before matching
+(clean_command). The original text stays in the logs.
+
+Each rule has a label for the log ("set volume to 100") and a few short lines to say when it
+worked ("Turned it all the way up."): about what the person wanted, never the app or the menu.
 """
 
 from __future__ import annotations
 
+import random
 import re
 import urllib.parse
 from collections.abc import Callable
@@ -28,9 +36,84 @@ from saarthi.macos import (
 
 @dataclass
 class Rule:
-    label: str
+    label: str                                         # for the log: what runs
     run: Callable[[], tuple[bool, str]] = field(repr=False)
     fallthrough_on_fail: bool = False  # e.g. unknown app name -> let the AI try
+    lines: tuple[str, ...] = ()        # said when it worked; one is picked, so it doesn't sound canned
+
+    def spoken(self, ok: bool, msg: str = "", rng: random.Random | None = None) -> str:
+        """The line to say for this result. Empty when it failed (the error explains that)."""
+        if not ok:
+            return ""
+        if "isn't playing" in (msg or ""):
+            return "Nothing's playing."
+        return (rng or random).choice(self.lines) if self.lines else "Done."
+
+
+# ---- the polite words around a command ------------------------------------------------------ #
+
+_NAMES = r"(?:saarthi|saathi|sathi|sarthi|sarathi|saarathi|saarti|सारथी)"
+_LEAD = [re.compile(p, re.I) for p in (
+    r"^(?:hey|hi|hello|ok|okay|yo|oye)\b",
+    r"^" + _NAMES + r"\b",
+    r"^(?:can|could|would|will)\s+you(?:\s+please)?\b",
+    r"^(?:please|pls|plz|kindly|just)\b",
+    r"^i\s+(?:want|need|would\s+like|'d\s+like)\s+you\s+to\b",
+    r"^(?:go\s+ahead\s+and)\b",
+    r"^help\s+me\s+(?:in|with|on)\s+(?:a\s+)?(?:few|couple(?:\s+of)?|some|several|two|three|2|3)\s+things?"
+    r"(?:\s+(?:like|first|now))?\b",
+    r"^help\s+me(?:\s+to)?\b(?=\s+\w)",
+)]
+_TRAIL = [re.compile(p, re.I) for p in (
+    r"\b(?:please|pls|plz)$",
+    r"\bfor\s+me$",
+    r"\b(?:thanks|thank\s+you(?:\s+so\s+much)?|thx|ty)$",
+    r"\b" + _NAMES + r"$",
+)]
+_SEP = re.compile(r"^[\s,.:;!?-]+|[\s,.:;!?-]+$")
+_MANY_THINGS = re.compile(r"\b(?:a\s+)?(?:few|couple(?:\s+of)?|some|several|two|three|2|3|many)\s+things\b", re.I)
+
+
+def clean_command(task: str) -> str:
+    """The command without the polite words around it: "Hey Sathi, can you please open Safari
+    for me, thanks" -> "open Safari". Keeps the casing of what's left."""
+    s = " ".join((task or "").split())
+    while True:
+        before = s
+        s = _SEP.sub("", s)
+        for rx in _LEAD:
+            s = rx.sub("", s, count=1)
+            s = _SEP.sub("", s)
+        for rx in _TRAIL:
+            s = rx.sub("", s, count=1)
+            s = _SEP.sub("", s)
+        if s == before:
+            return s
+
+
+def asked_for_several(task: str) -> bool:
+    """The person said they have a few things ("help me with a few things like ..."): after the
+    first one, ask what's next instead of going quiet."""
+    return bool(_MANY_THINGS.search(task or ""))
+
+
+# ---- lines to say -------------------------------------------------------------------------- #
+
+def _volume_lines(n: int) -> tuple[str, ...]:
+    if n >= 100:
+        return ("Turned it all the way up.", "All the way up.", "Volume's maxed out.")
+    if n == 0:
+        return ("Volume's all the way down.", "Turned it all the way down.")
+    return (f"Volume's at {n}.", f"Set it to {n}.", f"Okay, {n}.")
+
+
+_MEDIA_LINES = {"play": ("Playing.", "Back on.", "Here it goes."), "pause": ("Paused.", "Paused it."),
+                "play_pause": ("Done.", "Okay."), "next": ("Next one.", "Skipped."),
+                "previous": ("Going back one.", "Back one.")}
+
+
+def _search_lines(q: str) -> tuple[str, ...]:
+    return (f"Here's {q}.", f"Here you go: {q}.", f"Here are results for {q}.")
 
 
 _BROWSER_RE = r"(?:\s+(?:in|on|using)\s+(?P<browser>safari|google chrome|chrome|firefox|arc|brave|edge))?"
@@ -96,7 +179,7 @@ def _media_rule(low: str) -> Rule | None:
     target = ("Spotify" if "spotify" in words else "Music" if "apple music" in words
               else "browser" if re.search(r"\b(youtube|yt|video)\b", words) else None)
     where = {"Spotify": "Spotify", "Music": "Music", "browser": "browser media key"}.get(target, "whatever is playing")
-    return Rule(f"media: {cmd.replace('_', '/')} ({where})", lambda: _media(cmd, target))
+    return Rule(f"media: {cmd.replace('_', '/')} ({where})", lambda: _media(cmd, target), lines=_MEDIA_LINES[cmd])
 
 
 def _new_tab(browser: str | None) -> tuple[bool, str]:
@@ -122,13 +205,38 @@ def _looks_like_app_name(name: str) -> bool:
     return 0 < len(words) <= 3 and not (set(words) & _NOT_APP_WORDS)
 
 
-def _script_rule(label: str, script: str, done: str) -> Rule:
-    return Rule(label, lambda: (osascript(script)[0], done))
+def _script_rule(label: str, script: str, done: str, lines: tuple[str, ...] = ()) -> Rule:
+    return Rule(label, lambda: (osascript(script)[0], done), lines=lines)
+
+
+# "search for X" on its own is a web search, unless X is something on this Mac or in an account
+_LOCAL = re.compile(r"^(?:my|our|the\s+my|in|on|inside|through|this|these|that|those)\b|"
+                    r"\b(?:files?|folders?|documents?|docs|downloads|desktop|inbox|e-?mails?|gmail|messages?|notes|"
+                    r"computer|mac|laptop|finder|drive|chats?|whatsapp|slack|calendar|photos|contacts|history|"
+                    r"tabs?|bookmarks|reminders|spotlight)\b", re.I)
+# "google docs" is a place, not a search
+_GOOGLE_PRODUCTS = {"docs", "drive", "maps", "calendar", "chrome", "meet", "sheets", "slides", "photos",
+                    "translate", "mail", "news", "keep", "classroom", "earth", "play"}
+# "search for it" needs the conversation to know what "it" is: the AI's job
+_VAGUE = {"it", "this", "that", "him", "her", "them", "something", "anything", "stuff", "things"}
+_SEARCH_VERB = r"(?:search|google|look\s+up)"
+_BROWSER_WORD = r"(?P<b>(?:web\s+)?browser|safari|google\s+chrome|chrome|firefox|arc|brave|edge)"
+
+
+def _web_search(q: str, browser: str | None) -> Rule | None:
+    q = q.strip().strip("\"'“”‘’").strip()
+    if not q or _LOCAL.search(q) or q.lower() in _GOOGLE_PRODUCTS | _VAGUE:
+        return None
+    url = SEARCH_URLS["google"].format(urllib.parse.quote_plus(q))
+    b = None if not browser or "browser" in browser.lower() else browser.lower()
+    return Rule(f"open {url}" + (f" in {b}" if b else ""), lambda: open_url(url, b), lines=_search_lines(q))
 
 
 def match_rule(task: str) -> Rule | None:
-    t = task.strip().rstrip(".!").strip()
-    low = re.sub(r"\s+", " ", t.lower())
+    t = clean_command(task).rstrip(".!").strip()
+    low = t.lower()
+    if len(low) != len(t):  # lower() changed the length (rare letters): no slicing by position
+        t = low
 
     # search <site> for <query> [in <browser>]  /  search for <query> on <site>
     m = (re.match(r"^(?:search|look up|find)\s+(?P<site>google|youtube|wikipedia|amazon|maps)\s+for\s+(?P<q>.+?)"
@@ -138,7 +246,23 @@ def match_rule(task: str) -> Rule | None:
     if m:
         url = SEARCH_URLS[m["site"]].format(urllib.parse.quote_plus(m["q"]))
         b = m["browser"]
-        return Rule(f"open {url}" + (f" in {b}" if b else ""), lambda: open_url(url, b))
+        q = t[m.start("q"):m.end("q")]
+        return Rule(f"open {url}" + (f" in {b}" if b else ""), lambda: open_url(url, b), lines=_search_lines(q))
+
+    # open a browser (window) and search for <query>  /  open chrome and google <query>
+    m = re.match(r"^(?:open|launch|start|fire\s+up)\s+(?:up\s+)?(?:a\s+|the\s+|my\s+)?(?:new\s+)?" + _BROWSER_WORD
+                 + r"(?:\s+(?:window|tab))?\s*,?\s*(?:and\s+then|and|then|&)\s+" + _SEARCH_VERB
+                 + r"\s+(?:for\s+)?(?P<q>.+)$", low)
+    if m:
+        return _web_search(t[m.start("q"):m.end("q")], m["b"])
+
+    # search for <query> [in <browser>]  /  google <query>
+    m = re.match(r"^(?:search(?:\s+(?:the\s+)?(?:web|internet|online))?|google)\s+(?:for\s+)?(?P<q>.+?)"
+                 + _BROWSER_RE + "$", low)
+    if m:
+        rule = _web_search(t[m.start("q"):m.end("q")], m["browser"])
+        if rule is not None:
+            return rule
 
     # open <url-ish> [in <browser>]
     m = re.match(r"^(?:open|go to|visit|load)\s+(?P<url>(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)"
@@ -146,13 +270,15 @@ def match_rule(task: str) -> Rule | None:
     if m:
         url = t[m.start("url"):m.end("url")]  # keep original casing of the path
         b = m["browser"]
-        return Rule(f"open {normalize_url(url)}" + (f" in {b}" if b else ""), lambda: open_url(url, b))
+        return Rule(f"open {normalize_url(url)}" + (f" in {b}" if b else ""), lambda: open_url(url, b),
+                    lines=("Here it is.", "Here you go.", "There you go."))
 
     # new tab [in <browser>]
     m = re.match(r"^(?:open\s+)?(?:a\s+)?new\s+tab(?:\s+in\s+(?P<browser>safari|chrome|google chrome))?$", low)
     if m:
         b = BROWSERS.get(m["browser"]) if m["browser"] else None
-        return Rule(f"new tab in {b or 'current/default browser'}", lambda: _new_tab(b))
+        return Rule(f"new tab in {b or 'current/default browser'}", lambda: _new_tab(b),
+                    lines=("Here's a new tab.", "New tab's ready."))
 
     # volume
     m = re.match(r"^(?:please\s+)?(?:(?:set|change|put|make|turn|increase|decrease|raise|lower|reduce|bump|adjust)"
@@ -160,11 +286,12 @@ def match_rule(task: str) -> Rule | None:
                  r"(?:to\s+|at\s+)?(?P<n>\d{1,3})\s*(?:%|percent)?$", low)
     if m:
         n = min(int(m["n"]), 100)
-        return _script_rule(f"set volume to {n}", f"set volume output volume {n}", f"volume set to {n}")
+        return _script_rule(f"set volume to {n}", f"set volume output volume {n}", f"volume set to {n}",
+                            _volume_lines(n))
     if low in ("mute", "mute volume", "mute sound", "mute the volume", "mute the sound"):
-        return _script_rule("mute", "set volume output muted true", "muted")
+        return _script_rule("mute", "set volume output muted true", "muted", ("Muted.", "Sound's off."))
     if low in ("unmute", "unmute volume", "unmute sound", "unmute the volume", "unmute the sound"):
-        return _script_rule("unmute", "set volume output muted false", "unmuted")
+        return _script_rule("unmute", "set volume output muted false", "unmuted", ("Sound's back on.", "Unmuted."))
     m = re.match(r"^(?:(?P<v>increase|raise|decrease|lower|reduce)\s+(?:the\s+)?(?:volume|sound)"
                  r"|(?:turn\s+)?(?:the\s+)?(?:volume|sound)\s+(?P<d>up|down)"
                  r"|turn\s+(?P<d2>up|down)\s+(?:the\s+)?(?:volume|sound))$", low)
@@ -172,7 +299,9 @@ def match_rule(task: str) -> Rule | None:
         up = m["v"] in ("increase", "raise") or (m["d"] or m["d2"]) == "up"
         return _script_rule(f"volume {'up' if up else 'down'} 10",
                             f"set volume output volume ((output volume of (get volume settings)) + {10 if up else -10})",
-                            f"volume {'up' if up else 'down'}")
+                            f"volume {'up' if up else 'down'}",
+                            ("Turned it up.", "A bit louder.", "Louder.") if up else
+                            ("Turned it down.", "A bit quieter.", "Quieter."))
 
     # media: Spotify/Music via AppleScript, YouTube etc. via the media key
     rule = _media_rule(low)
@@ -189,15 +318,18 @@ def match_rule(task: str) -> Rule | None:
         else:
             on = (m["pre"] or m["post"] or ("off" if m["verb"] in ("disable", "deactivate") else "on")) == "on"
             val = "true" if (m["mode"] == "dark") == on else "false"
+        lines = {"true": ("Dark mode's on.", "Dark mode it is.", "Gone dark."),
+                 "false": ("Dark mode's off.", "Light mode it is.", "Back to light.")}.get(val, ("Switched.", "Done."))
         return _script_rule(f"dark mode -> {val}",
                             f'tell application "System Events" to tell appearance preferences to set dark mode to {val}',
-                            f"dark mode {val}")
+                            f"dark mode {val}", lines)
     if low in LOCK:
         return _script_rule("lock screen",
                             'tell application "System Events" to keystroke "q" using {control down, command down}',
-                            "locked")
+                            "locked", ("Locked.",))
     if low in DISPLAY_SLEEP:
-        return Rule("display sleep (pmset displaysleepnow)", lambda: (sh(["pmset", "displaysleepnow"])[0], "display asleep"))
+        return Rule("display sleep (pmset displaysleepnow)", lambda: (sh(["pmset", "displaysleepnow"])[0], "display asleep"),
+                    lines=("Screen's off.",))
 
     # quit/close <app>
     m = re.match(r"^(?:quit|close|kill)\s+(?:the\s+)?(?P<app>[\w .&+-]+?)(?:\s+app)?$", t, re.I)
@@ -207,12 +339,13 @@ def match_rule(task: str) -> Rule | None:
         def _quit() -> tuple[bool, str]:
             ok, out = osascript(f"tell application {as_str(app)} to quit")
             return ok, (f"quit {app}" if ok else out)
-        return Rule(f"quit {app}", _quit)
+        return Rule(f"quit {app}", _quit, lines=(f"Closed {app}.", f"{app}'s closed."))
 
     # open/launch <app>   (last, so URLs and tabs win)
     m = re.match(r"^(?:open|launch|start|run)\s+(?:the\s+)?(?P<app>[\w .&+-]+?)(?:\s+app)?$", t, re.I)
     if m and _looks_like_app_name(m["app"]):
         name = BROWSERS.get(m["app"].strip().lower(), m["app"].strip())
-        return Rule(f"open app {name}", lambda: open_app(name), fallthrough_on_fail=True)
+        return Rule(f"open app {name}", lambda: open_app(name), fallthrough_on_fail=True,
+                    lines=(f"Here's {name}.", f"{name}'s open.", f"Opened {name}."))
 
     return None

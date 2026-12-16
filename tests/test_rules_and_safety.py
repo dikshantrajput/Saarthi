@@ -1,11 +1,13 @@
 """Pure tests: nothing here runs a command or touches the Mac.
 Run:  python -m unittest discover -s tests -v
 """
+import random
+import time
 import unittest
 
 from saarthi.accessibility import shortcut_text
 from saarthi.macos import as_str
-from saarthi.rules import match_rule
+from saarthi.rules import asked_for_several, clean_command, match_rule
 from saarthi.safety import is_risky_command, is_risky_label, risk_reason
 from saarthi.tools import TOOLS
 
@@ -64,6 +66,97 @@ class RuleMatching(unittest.TestCase):
                   "play one love", "skip any ad", "stop the server",
                   "open the file I downloaded yesterday and email it"]:
             self.assertIsNone(match_rule(t), t)
+
+
+class CasualSpeech(unittest.TestCase):
+    """People talk to it: the polite words around a command don't send it to the AI."""
+
+    MAGNUS = ("Hey, Sathi, can you help me in few things like open a browser window and then search for "
+              "Magnus Carlsen.")
+    GOOGLE = "open https://www.google.com/search?q="
+
+    def test_filler_is_stripped(self):
+        cases = {
+            "Hey Saarthi, open Safari": "open Safari",
+            "hey saathi can you please turn off dark mode for me, thanks": "turn off dark mode",
+            "Sarthi, could you pause the video please": "pause the video",
+            "would you mute": "mute",
+            "can you help me with a few things like open notes": "open notes",
+            "help me open notes": "open notes",
+            "open Safari, Saarthi.": "open Safari",
+            "I want you to lock the screen": "lock the screen",
+            "Thanks": "",
+        }
+        for said, left in cases.items():
+            self.assertEqual(clean_command(said), left, said)
+        # a word that only looks like filler stays
+        self.assertEqual(clean_command("please me"), "me")
+        self.assertEqual(clean_command("open my thanks note"), "open my thanks note")
+
+    def test_my_sentence_hits_a_rule_with_no_ai(self):
+        t0 = time.perf_counter()
+        r = match_rule(self.MAGNUS)
+        self.assertLess(time.perf_counter() - t0, 0.05)
+        self.assertEqual(r.label, self.GOOGLE + "Magnus+Carlsen")
+        self.assertIn(r.spoken(True, "opened ..."), ("Here's Magnus Carlsen.", "Here you go: Magnus Carlsen.",
+                                                    "Here are results for Magnus Carlsen."))
+        self.assertTrue(asked_for_several(self.MAGNUS))
+        self.assertFalse(asked_for_several("search for Magnus Carlsen"))
+
+    def test_search_phrasings(self):
+        for said, q in [("search for Magnus Carlsen", "Magnus+Carlsen"), ("search magnus carlsen", "magnus+carlsen"),
+                        ("google weather in delhi", "weather+in+delhi"),
+                        ("search the web for best biryani", "best+biryani"),
+                        ("open a browser and search for cats", "cats"),
+                        ("open a new browser tab and google ipl score", "ipl+score"),
+                        ("could you search for flights to goa please", "flights+to+goa")]:
+            self.assertEqual(label(said), self.GOOGLE + q, said)
+        self.assertEqual(label("open chrome and search for cats"), self.GOOGLE + "cats in chrome")
+        self.assertEqual(label("search for flights to goa in safari"), self.GOOGLE + "flights+to+goa in safari")
+        # a site named in the task still wins
+        self.assertEqual(label("search for lo-fi on youtube"), "open https://www.youtube.com/results?search_query=lo-fi")
+
+    def test_look_alikes_go_to_the_ai(self):
+        for t in ["search my files for the report", "find the project report", "search for files named report",
+                  "search for the report in my downloads", "search my email for the invoice",
+                  "search gmail for flight tickets", "google docs", "google drive",
+                  "search for it", "look up my calendar", "open a browser window",
+                  "open chrome and check my email"]:
+            self.assertIsNone(match_rule(t), t)
+
+
+class SpokenLines(unittest.TestCase):
+    """A rule's result is said in the person's terms: never the app, the URL or the menu."""
+
+    def lines(self, task):
+        r = match_rule(task)
+        return {r.spoken(True, "", random.Random(seed)) for seed in range(40)}
+
+    def test_templates(self):
+        self.assertEqual(self.lines("volume 100"),
+                         {"Turned it all the way up.", "All the way up.", "Volume's maxed out."})
+        self.assertIn("Volume's at 30.", self.lines("set volume to 30"))
+        self.assertIn("Dark mode's off.", self.lines("turn off dark mode"))
+        self.assertIn("Dark mode's on.", self.lines("dark mode on"))
+        self.assertEqual(self.lines("pause the video"), {"Paused.", "Paused it."})
+        self.assertIn("Here's Magnus Carlsen.", self.lines("search for Magnus Carlsen"))
+        self.assertIn("Muted.", self.lines("mute"))
+        self.assertIn("Next one.", self.lines("next track"))
+
+    def test_it_varies_but_never_names_mechanics(self):
+        for task in ["volume 100", "turn off dark mode", "pause the video", "search for Magnus Carlsen",
+                     "open youtube.com", "volume up", "new tab"]:
+            got = self.lines(task)
+            if task != "pause the video":
+                self.assertGreaterEqual(len(got), 2, task)
+            for line in got:
+                self.assertNotRegex(line.lower(), r"chrome|safari|browser|https?:|\.com|applescript|menu|click|key", task)
+                self.assertLessEqual(len(line.split()), 8, line)
+
+    def test_failures_and_nothing_playing(self):
+        r = match_rule("pause spotify")
+        self.assertEqual(r.spoken(False, "error"), "")
+        self.assertEqual(r.spoken(True, "Spotify isn't playing"), "Nothing's playing.")
 
 
 class Safety(unittest.TestCase):
