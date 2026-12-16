@@ -44,7 +44,9 @@ struct LivePillView: View {
     private var subtitle: String {
         switch live.phase {
         case .tap: return engine.pending.first?.intent ?? "A risky step needs a click"
-        case .working: return engine.steps.last(where: { $0.state == .run })?.text ?? (engine.task ?? "")
+        case .working:
+            if let n = engine.narration, Date().timeIntervalSince(n.at) < 8 { return n.text }
+            return engine.steps.last(where: { $0.state == .run })?.text ?? (engine.task ?? "")
         case .connecting: return "Saarthi · Live"
         default:
             if let line = live.lines.last(where: { $0.who != .note }) { return line.text }

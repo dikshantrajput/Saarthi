@@ -433,6 +433,18 @@ struct VoiceTab: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Test voice") { voice.speak("Namaste! Send the email to Rahul with report.pdf attached?") }
                     .disabled(settings.voiceMuted)
+                Picker("Talk while working", selection: $settings.talkLevel) {
+                    Text("Chatty").tag("chatty")
+                    Text("Normal").tag("normal")
+                    Text("Quiet").tag("quiet")
+                }
+                .onChange(of: settings.talkLevel) { level in engine.narrator(["level": level]) }
+                Text("Normal: “On it” for spoken tasks, a milestone at most every 10 s (“Opening Gmail”, “Found 3 "
+                     + "unread”), what it finds as it goes, and one “this one's taking a bit” after 30 s. Chatty: a "
+                     + "milestone about every 6 s. Quiet: only approvals, errors and the result. It stays silent "
+                     + "while you talk or another app is using the mic (a Meet or Zoom call); the pill and the "
+                     + "popover still show every line. Same setting on the phone page.")
+                    .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Spoken replies") }
 
             Section {

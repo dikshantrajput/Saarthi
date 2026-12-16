@@ -32,6 +32,7 @@ struct PopoverView: View {
                         afterAnswer: { if engine.running { actions.handBackFocus() } })
             }
             taskField
+            if engine.running && !engine.findings.isEmpty { SoFarCard(findings: engine.findings) }
             if let r = engine.result, !engine.running {
                 ResultCard(result: r, speak: { voice.speak($0, asked: true) }, openWindow: { actions.openResult(r) })
             }
@@ -232,6 +233,27 @@ struct PopoverView: View {
 
 }
 
+/// What the running task has found so far: the answer, growing, before the task ends.
+struct SoFarCard: View {
+    let findings: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("So far").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(Array(findings.enumerated()), id: \.offset) { _, f in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("•").foregroundStyle(.secondary)
+                    Text(f).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+            }
+        }
+        .font(.callout)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 /// Hold to talk; release to send. (The shortcut does the same from anywhere.)
 struct MicButton: View {
     @ObservedObject var voice: VoiceController
@@ -407,6 +429,8 @@ struct HUDView: View {
         case .transcribing: return "🎤 …"
         case .idle:
             if let f = voice.feedback { return f }
+            // The narrator's latest line ("Found 3 unread"), while it's fresher than the step.
+            if let n = engine.narration, Date().timeIntervalSince(n.at) < 8 { return n.text }
             if let step = engine.steps.last(where: { $0.state == .run }) { return step.text }
             return engine.stopRequestedAt != nil ? "Stopping before the next step…" : "Thinking…"
         }

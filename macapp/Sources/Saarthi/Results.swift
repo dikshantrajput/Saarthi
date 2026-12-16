@@ -4,7 +4,7 @@ import SwiftUI
 /// One step of the running task in plain words ("Opening your unread emails"), from the engine's
 /// "step" events. The raw tool calls stay in the log, under Details.
 struct StepItem: Identifiable, Equatable {
-    enum State: String { case run, ok, fail, skipped, dry }
+    enum State: String { case run, ok, fail, skipped, dry, note }  // note: a milestone the narrator showed
     let id: Int  // the engine's step number, unique within a task
     var text: String
     var state: State
@@ -89,28 +89,22 @@ struct TaskResult: Identifiable, Equatable {
 /// - A reply or an answer within `autoOpenWithin` seconds opens the popover on the result card:
 ///   the person asked and is waiting. Later, or for a task that did something, the floating strip
 ///   shows the result for a few seconds instead, without taking keyboard focus.
-/// - Speech: never: nothing. always: the summary of every task too. smart (default): approval
-///   questions and errors that stop a task, always; the answer or reply (up to about 3 items, then
-///   "the rest is on screen"); a plain summary only after a long task (over 10 s), when the person
-///   has likely looked away. Never logs or step lists; a task you stopped yourself says nothing.
-/// - A notification only after a long task, so the result waits in Notification Center.
+/// - Speech comes from the engine's narrator (saarthi/narrator.py "say" events): what to say during
+///   the task and at its end. The app adds only its Speak setting: never says nothing; "when it
+///   matters" skips a plain result of a quick typed task; "after every task" says that too.
+/// - A notification only after a long task the person isn't looking at, so the result waits in
+///   Notification Center.
 enum SpeechPolicy {
     static let longTask: Double = 10
     static let autoOpenWithin: Double = 20
 
-    static func atTaskEnd(_ r: TaskResult, mode: String) -> String? {
-        guard mode != "never", !r.stopped else { return nil }
-        if r.failed { return r.spoken.isEmpty ? "\(r.title) \(r.fix)" : r.spoken }
-        if r.hasAnswer { return r.spokenAnswer.isEmpty ? Markdown.plain(r.answer) : r.spokenAnswer }
-        if r.isReply { return String(r.title.prefix(240)) }  // the whole reply, not its first sentence
-        if mode == "always" || (r.wallSecs ?? 0) > longTask { return r.spoken.isEmpty ? r.title : r.spoken }
-        return nil
-    }
-
     /// Open the popover on the result card when the task ends?
     static func opensPopover(_ r: TaskResult) -> Bool { r.isReply && (r.wallSecs ?? 0) <= autoOpenWithin }
 
-    static func notifies(_ r: TaskResult) -> Bool { !r.stopped && (r.wallSecs ?? 0) > longTask }
+    /// Only when the person isn't looking: the popover is closed or another app is in front.
+    static func notifies(_ r: TaskResult, looking: Bool = false) -> Bool {
+        !r.stopped && !looking && (r.wallSecs ?? 0) > longTask
+    }
 
     /// How long the floating strip shows the result.
     static func stripSeconds(_ r: TaskResult) -> Double { r.failed ? 15 : (r.isReply ? 12 : 6) }
@@ -369,6 +363,7 @@ struct TimelineList: View {
                 case .fail: Image(systemName: "xmark").foregroundStyle(.red)
                 case .skipped: Image(systemName: "arrow.uturn.right").foregroundStyle(.secondary)
                 case .dry: Image(systemName: "eye").foregroundStyle(.secondary)
+                case .note: Image(systemName: "text.bubble").foregroundStyle(Color.accentColor)
                 }
             }
             .frame(width: 16, height: 16)

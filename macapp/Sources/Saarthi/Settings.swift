@@ -27,6 +27,8 @@ final class AppSettings: ObservableObject {
     @Published var voiceMuted: Bool { didSet { d.set(voiceMuted, forKey: "voiceMuted") } }
     @Published var speakMode: String { didSet { d.set(speakMode, forKey: "speakMode") } }       // smart | always | never
     @Published var voiceRunDelay: Double { didSet { d.set(voiceRunDelay, forKey: "voiceRunDelay") } }
+    /// Talk while working (saarthi/narrator.py): chatty | normal | quiet. Shared with the phone page.
+    @Published var talkLevel: String { didSet { d.set(talkLevel, forKey: "talkLevel") } }
     // live voice (OpenAI Realtime)
     @Published var liveModel: String { didSet { d.set(liveModel, forKey: "liveModel") } }
     @Published var liveVoice: String { didSet { d.set(liveVoice, forKey: "liveVoice") } }
@@ -54,7 +56,7 @@ final class AppSettings: ObservableObject {
             "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
-            "voiceMuted": false, "speakMode": "smart", "voiceRunDelay": 3.0,
+            "voiceMuted": false, "speakMode": "smart", "voiceRunDelay": 3.0, "talkLevel": "normal",
             "liveModel": "gpt-realtime-2.1-mini", "liveVoice": "marin", "liveCapMinutes": 30.0,
             "liveHotKeyCode": kVK_Space, "liveHotKeyMods": optionKey | shiftKey, "liveHotKeyLabel": "⌥⇧Space",
         ])
@@ -78,6 +80,7 @@ final class AppSettings: ObservableObject {
         let mode = d.string(forKey: "speakMode") ?? "smart"
         speakMode = mode == "voice" ? "smart" : mode  // "voice" (only voice tasks) was the old default
         voiceRunDelay = d.double(forKey: "voiceRunDelay")
+        talkLevel = d.string(forKey: "talkLevel") ?? "normal"
         liveModel = d.string(forKey: "liveModel") ?? "gpt-realtime-2.1-mini"
         liveVoice = d.string(forKey: "liveVoice") ?? "marin"
         liveCapMinutes = d.double(forKey: "liveCapMinutes")

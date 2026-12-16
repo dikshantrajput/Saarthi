@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     lazy var voice = VoiceController(settings: settings, engine: engine)
     lazy var live = LiveController(settings: settings, engine: engine)
     let perms = PermissionWatch()
+    let micWatch = MicWatch()
 
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -62,12 +63,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         host.sizingOptions = [.preferredContentSize]  // the popover grows with a long answer (up to a cap)
         popover.contentViewController = host
 
-        voice.runTask = { [weak self] text, dryRun in
+        voice.runTask = { [weak self] text, dryRun, via in
             guard let self else { return }
             self.handBackFocus()
             // Let the app that was in front get focus back before the planner looks at it.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun, via: via) }
         }
+        micWatch.isOurs = { [weak self] in
+            guard let self else { return false }
+            return self.voice.phase == .listening || self.live.active
+        }
+        micWatch.onChange = { [weak self] busy in self?.engine.narrator(["mic_busy": busy]) }
+        micWatch.start()
         engine.onTaskEnd = { [weak self] r in self?.taskEnded(r) }
         if Self.canNotify { UNUserNotificationCenter.current().delegate = self }
         engine.onEngineStart = { [weak self] in self?.voice.engineRestarted() }
@@ -222,6 +229,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     /// Closing the popover (Esc, clicking elsewhere) cancels a heard task that hasn't run yet.
     func popoverDidClose(_ notification: Notification) {
         voice.cancelCountdown()
+        // Esc: stop talking and drop whatever was waiting to be said.
+        if let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 53 {
+            voice.stopSpeaking()
+            engine.narrator(["clear": true])
+        }
     }
 
     @objc private func openFromMenu() { showPopover() }
@@ -268,8 +280,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     /// Show how the task ended where the person is looking (see SpeechPolicy for the rules).
     private func taskEnded(_ r: TaskResult) {
-        voice.taskEnded(r)
-        if SpeechPolicy.notifies(r) { notify(r) }
+        // What's said at the end comes from the narrator ("say", kind final). A notification only
+        // when the person isn't looking: the popover is closed or another app is in front.
+        let looking = popover.isShown && NSApp.isActive
+        if SpeechPolicy.notifies(r, looking: looking) { notify(r) }
         if r.stopped { return }
         if SpeechPolicy.opensPopover(r) {
             showPopover()

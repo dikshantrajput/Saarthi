@@ -203,7 +203,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     @Published private(set) var speaking = false
 
     /// Run a task the same way the Run button does (hand focus back, then run). Set by the app delegate.
-    var runTask: ((_ text: String, _ dryRun: Bool) -> Void)?
+    var runTask: ((_ text: String, _ dryRun: Bool, _ via: String) -> Void)?
     /// A live call is on: it does the talking and listening, so push to talk and these spoken replies stay quiet.
     var isLive: () -> Bool = { false }
 
@@ -218,6 +218,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     private var nextID = 0
     private var files: [String: URL] = [:]
     private var listenStarted = Date()
+    private var waiting: String?   // the one line waiting for the current one to finish (never more)
 
     init(settings: AppSettings, engine: Engine) {
         self.settings = settings
@@ -228,6 +229,8 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         engine.onSpeak = { [weak self] text in self?.speakImportant(text) }
         engine.onTaskStart = { [weak self] in self?.stopSpeaking() }
         engine.onStopRequested = { [weak self] in self?.stopSpeaking() }
+        engine.onSay = { [weak self] ev in self?.say(ev) }
+        engine.onSayClear = { [weak self] in self?.stopSpeaking() }
     }
 
     /// The names to keep exact, as a list (Settings > Voice).
@@ -300,10 +303,12 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         listenStarted = Date()
         feedback = nil
         phase = .listening
+        engine.narrator(["talking": true])  // nothing is said while the mic is open
     }
 
     func stopListening() {
         guard phase == .listening else { return }
+        engine.narrator(["talking": false])
         let rec = recorder.stop()
         let secs = rec?.1 ?? Date().timeIntervalSince(listenStarted)
         if secs < 0.4 {
@@ -387,10 +392,11 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     func submit() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !engine.running else { return }
+        let spoken = heardDraft?.trimmingCharacters(in: .whitespacesAndNewlines) == t
         cancelCountdown()
         draft = ""
         heardDraft = nil
-        runTask?(t, dryRun)
+        runTask?(t, dryRun, spoken ? "voice" : "typed")
     }
 
     // MARK: speaking
@@ -399,10 +405,28 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         if SpeechPolicy.important(mode: settings.speakMode) && !isLive() { speak(text) }
     }
 
-    /// A task ended: say the answer or reply, an error, or (after a long task) the summary. See SpeechPolicy.
-    func taskEnded(_ r: TaskResult) {
-        guard !isLive() else { return }  // the live voice says the result
-        if let text = SpeechPolicy.atTaskEnd(r, mode: settings.speakMode) { speak(text) }
+    /// A line from the narrator (saarthi/narrator.py): it already chose what and when (the gap,
+    /// the talk level, nobody talking, no other app on the mic). Said only on the device the task
+    /// came from; in a live call the voice model says it. One line at a time: a newer line replaces
+    /// one that's still waiting, so nothing stale piles up.
+    private func say(_ ev: [String: Any]) {
+        guard !isLive() else { return }
+        let via = ev["via"] as? String ?? "typed"
+        guard !via.hasPrefix("phone") else { return }  // the phone says those
+        let kind = ev["kind"] as? String ?? ""
+        let text = (ev["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if kind == "ack" { Self.chime() }
+        guard settings.speakMode != "never", !text.isEmpty else { return }
+        if kind == "final" && ev["important"] as? Bool == false && settings.speakMode != "always" { return }
+        if kind == "approval" || kind == "final" { waiting = nil }
+        if synth.isSpeaking { waiting = text } else { speak(text) }
+    }
+
+    /// The acknowledgement: a short, quiet chime (the narrator skips it while another app has the mic).
+    static func chime() {
+        guard let s = NSSound(named: "Tink") else { return }
+        s.volume = 0.35
+        s.play()
     }
 
     /// Says a short text. `asked`: the person pressed a Speak button, which works even when
@@ -416,7 +440,10 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         synth.speak(u)
     }
 
-    func stopSpeaking() { synth.stopSpeaking(at: .immediate) }
+    func stopSpeaking() {
+        waiting = nil
+        synth.stopSpeaking(at: .immediate)
+    }
 
     /// An Indian English voice (Hindi for Devanagari text) when this Mac has one, the best quality first.
     static func voice(for text: String) -> AVSpeechSynthesisVoice? {
@@ -431,7 +458,13 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         DispatchQueue.main.async { self.speaking = true }
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        DispatchQueue.main.async { self.speaking = s.isSpeaking }
+        DispatchQueue.main.async {
+            self.speaking = s.isSpeaking
+            if !s.isSpeaking, let next = self.waiting {
+                self.waiting = nil
+                self.speak(next)
+            }
+        }
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
         DispatchQueue.main.async { self.speaking = false }

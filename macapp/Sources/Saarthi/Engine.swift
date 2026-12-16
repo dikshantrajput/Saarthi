@@ -50,6 +50,10 @@ final class Engine: ObservableObject {
     private var mascotRevert: DispatchWorkItem?
     /// The running (or last) task's steps in plain words, for the timeline.
     @Published private(set) var steps: [StepItem] = []
+    /// What the running task found so far (the narrator's findings): the answer, growing.
+    @Published private(set) var findings: [String] = []
+    /// The latest line said or shown while the task runs ("Found 3 unread"), and when.
+    @Published private(set) var narration: (text: String, at: Date)?
     /// How the last task ended. Kept until the next task starts.
     @Published private(set) var result: TaskResult?
     private var taskDryRun = false
@@ -62,6 +66,10 @@ final class Engine: ObservableObject {
     /// A sentence that is always worth saying aloud (unless speech is set to never): an approval
     /// question, or an error that kept a task from starting. How a task ended goes to onTaskEnd.
     var onSpeak: ((String) -> Void)?
+    /// A line to say aloud while a task runs, or at its end (saarthi/narrator.py "say" events).
+    var onSay: (([String: Any]) -> Void)?
+    /// Stop talking now and drop what's waiting ("say_clear").
+    var onSayClear: (() -> Void)?
     /// A task started, or Stop was pressed: anything being said is out of date.
     var onTaskStart: (() -> Void)?
     var onStopRequested: (() -> Void)?
@@ -264,14 +272,15 @@ final class Engine: ObservableObject {
         do { try h.write(contentsOf: data) } catch { /* the exit handler reports it */ }
     }
 
-    func run(_ text: String, dryRun: Bool) {
+    func run(_ text: String, dryRun: Bool, via: String = "typed") {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         banner = nil
         if case .crashed = state { restart() }
         if proc == nil { start() }
         let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
-                                  "review": settings.review, "model": settings.model, "effort": settings.effort]
+                                  "review": settings.review, "model": settings.model, "effort": settings.effort,
+                                  "via": via]
         if state == .ready { send(cmd) } else { queuedRun = cmd }
     }
 
@@ -318,6 +327,13 @@ final class Engine: ObservableObject {
     }
 
     func refreshStatus() { send(["cmd": "status"]) }
+
+    /// Tell the narrator something: the talk level, "talking", "mic_busy", "clear" (bridge.py).
+    func narrator(_ fields: [String: Any]) {
+        var cmd = fields
+        cmd["cmd"] = "narrator"
+        send(cmd)
+    }
 
     /// A command answered by an "ack" event (bridge.py): live tool calls and live calls. `done`
     /// always runs once, on the main thread: with the engine's result, or an error.
@@ -417,6 +433,7 @@ final class Engine: ObservableObject {
             info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
             if settings.remoteOn { setRemote(on: true) }
             sendLiveSettings()
+            narrator(["level": settings.talkLevel])
             if let q = queuedRun { queuedRun = nil; send(q) }
             onEngineStart?()
         case "status":
@@ -440,11 +457,13 @@ final class Engine: ObservableObject {
             task = ev["task"] as? String
             stopRequestedAt = nil
             steps = []
+            findings = []
+            narration = nil
             result = nil
             banner = nil
             taskDryRun = (ev["dry_run"] as? Bool) == true
             appendLog("▶ \(task ?? "")\(taskDryRun ? "  (dry run)" : "")", .task)
-            setMascot(.thinking)
+            setMascot(.working)
             onTaskStart?()
         case "task_end":
             running = false
@@ -466,8 +485,7 @@ final class Engine: ObservableObject {
                                  intent: ev["intent"] as? String ?? "")
             pending.append(ask)
             setMascot(.paused)
-            onAsk?(ask)
-            if let said = ev["spoken"] as? String, !said.isEmpty { onSpeak?(said) }
+            onAsk?(ask)  // the narrator says the question ("say", kind approval)
         case "answered":
             let id = ev["pending"] as? String ?? ""
             if let res = ev["result"] as? String, pending.contains(where: { $0.id == id }) {
@@ -488,6 +506,25 @@ final class Engine: ObservableObject {
             if let ref = ev["ref"] as? String, let h = acks.removeValue(forKey: ref) {
                 h(ev["result"] as? [String: Any] ?? [:])
             }
+        case "tell":
+            let text = ev["text"] as? String ?? ""
+            guard !text.isEmpty, running else { break }
+            if (ev["kind"] as? String) == "finding" {
+                findings.append(text)
+            } else if (ev["kind"] as? String) == "milestone" {
+                // A milestone joins the timeline, so it's there with the voice off too.
+                steps.append(StepItem(id: -1000 - steps.count, text: text, state: .note))
+            }
+            narration = (text, Date())
+        case "say":
+            if let k = ev["kind"] as? String, ["milestone", "slow", "long"].contains(k), let t = ev["text"] as? String {
+                narration = (t, Date())
+            }
+            onSay?(ev)
+        case "say_clear":
+            onSayClear?()
+        case "talk":
+            if let level = ev["level"] as? String, level != settings.talkLevel { settings.talkLevel = level }
         case "live", "live_note":
             onLive?(ev)
         case "queued":

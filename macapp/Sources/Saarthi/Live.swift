@@ -217,6 +217,7 @@ final class LiveController: NSObject, ObservableObject, URLSessionWebSocketDeleg
         timers = []
         let wasRunning = audio.running
         audio.stop()  // the mic closes here
+        engine.narrator(["talking": false])
         ws?.cancel(with: .normalClosure, reason: nil)
         ws = nil
         if tellEngine, let call { engine.send(["cmd": "live", "on": false, "call": call, "reason": reason]) }
@@ -325,12 +326,15 @@ final class LiveController: NSObject, ObservableObject, URLSessionWebSocketDeleg
             // Barge-in: the voice stops at once. The server cancels its reply; we tell it how much
             // was heard. A running task is never touched by this.
             lastActivity = Date()
+            engine.narrator(["talking": true])  // the narrator drops what was waiting, for good
+            if toolsPending == 0 { wantResponse = false }  // a stale progress line never comes back
             if let cut = audio.interrupt() {
                 sendJSON(["type": "conversation.item.truncate", "item_id": cut.item, "content_index": 0,
                           "audio_end_ms": cut.ms])
             }
             refreshPhase()
         case "input_audio_buffer.speech_stopped":
+            engine.narrator(["talking": false])
             speechStoppedAt = Date()
             lastActivity = Date()
             if phase != .tap { phase = .thinking }
