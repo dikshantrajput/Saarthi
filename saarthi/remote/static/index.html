@@ -56,6 +56,20 @@
 
     <section id="prompts"></section>
 
+    <!-- how the last task ended; stays until the next one starts -->
+    <section id="result" class="card result" hidden>
+      <div class="row space top">
+        <h3 id="result-title"></h3>
+        <div class="result-buttons">
+          <button type="button" id="result-copy" class="link icon" title="Copy">⧉</button>
+          <button type="button" id="result-speak" class="link icon" title="Read it aloud">🔈</button>
+        </div>
+      </div>
+      <div id="result-answer" class="answer"></div>
+      <p id="result-fix" class="fix" hidden></p>
+      <p id="result-receipt" class="muted"></p>
+    </section>
+
     <section class="card">
       <div class="row space">
         <h3>Screen</h3>
@@ -67,14 +81,26 @@
 
     <section class="card">
       <div class="row space">
-        <h3>Activity</h3>
+        <h3>Steps</h3>
         <button type="button" id="clear" class="link">clear</button>
       </div>
-      <ol id="log"></ol>
+      <ol id="steps"></ol>
+      <p id="steps-empty" class="muted">Answers and the steps taken show up here.</p>
+      <details id="details">
+        <summary class="muted">Details (exact calls, timings)</summary>
+        <ol id="log"></ol>
+      </details>
     </section>
 
     <footer>
       <button type="button" id="logout" class="link">Log out this phone</button>
+      <label class="toggle">Speak
+        <select id="speak-mode">
+          <option value="smart">when it matters</option>
+          <option value="always">after every task</option>
+          <option value="never">never</option>
+        </select>
+      </label>
       <span id="version" class="muted"></span>
     </footer>
   </main>

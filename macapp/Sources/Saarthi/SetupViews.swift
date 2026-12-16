@@ -321,11 +321,13 @@ struct VoiceTab: View {
             Section {
                 Toggle("Mute spoken replies", isOn: $settings.voiceMuted)
                 Picker("Speak", selection: $settings.speakMode) {
-                    Text("For tasks I start by voice").tag("voice")
-                    Text("For every task").tag("always")
+                    Text("When it matters").tag("smart")
+                    Text("After every task").tag("always")
+                    Text("Never").tag("never")
                 }.disabled(settings.voiceMuted)
-                Text("Only short things: the result, approval questions and errors, never the log. "
-                     + "Uses an Indian English voice when this Mac has one.")
+                Text("When it matters: approval questions, errors, and answers to questions (the first few "
+                     + "items, then “the rest is on screen”). A plain “done” only after a long task, or when "
+                     + "the popover is closed. Never the log. Uses an Indian English voice when this Mac has one.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Test voice") { voice.speak("Namaste! Send the email to Rahul with report.pdf attached?") }
                     .disabled(settings.voiceMuted)

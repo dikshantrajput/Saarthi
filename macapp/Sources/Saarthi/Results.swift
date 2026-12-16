@@ -47,14 +47,15 @@ struct TaskResult: Identifiable, Equatable {
     }
 
     var finished: Bool { outcome == "finished" || outcome == "dry-run" }
-    var stopped: Bool { outcome == "stopped" || outcome == "aborted" }
+    /// Stopped by the person: Stop, or "no" to an approval. Nothing to explain or say.
+    var stopped: Bool { outcome == "stopped" || outcome == "aborted" || outcome == "rejected" }
     var failed: Bool { !finished && !stopped }
     var hasAnswer: Bool { !answer.isEmpty }
 
     /// The card's headline.
     var title: String {
         if failed { return problem.isEmpty ? (summary.isEmpty ? "That didn't finish." : summary) : problem }
-        if stopped { return "Stopped." }
+        if stopped { return problem.isEmpty ? "Stopped." : problem }
         if outcome == "dry-run" && summary.isEmpty { return "Dry run done. Nothing was changed." }
         return summary.isEmpty ? "Done." : summary
     }
@@ -76,6 +77,40 @@ struct TaskResult: Identifiable, Equatable {
 
     /// The whole result as plain text, for the Speak button (the person asked: read all of it).
     var speakAll: String { hasAnswer ? Markdown.plain(answer) : (failed ? "\(title) \(fix)" : (spoken.isEmpty ? title : spoken)) }
+}
+
+// MARK: what gets said aloud
+
+/// The speaking rules, the same as the phone page's (saarthi/remote/static/app.js):
+/// - never: nothing. always: the summary of every task too.
+/// - smart (default): approval questions and errors that stop a task, always; the answer when the
+///   task asked for something (up to about 3 items, then "the rest is on screen"); the one-sentence
+///   summary only after a long task (over 10 s) or when the popover is closed (looked away).
+/// - never logs or step lists; a task you stopped yourself says nothing.
+enum SpeechPolicy {
+    static let longTask: Double = 10
+
+    static func atTaskEnd(_ r: TaskResult, mode: String, popoverShown: Bool) -> String? {
+        guard mode != "never", !r.stopped else { return nil }
+        if r.failed { return r.spoken.isEmpty ? "\(r.title) \(r.fix)" : r.spoken }
+        if r.hasAnswer { return r.spokenAnswer.isEmpty ? Markdown.plain(r.answer) : r.spokenAnswer }
+        let summary = r.spoken.isEmpty ? r.title : r.spoken
+        if mode == "always" || (r.wallSecs ?? 0) > longTask || !popoverShown { return summary }
+        return nil
+    }
+
+    /// Approval questions and errors that kept a task from starting.
+    static func important(mode: String) -> Bool { mode != "never" }
+
+    /// The notification for a result nobody is looking at: (title, body).
+    static func notification(_ r: TaskResult) -> (String, String) {
+        if r.failed { return (r.title, r.fix) }
+        guard r.hasAnswer else { return (r.title, r.receipt) }
+        let lines = Markdown.plain(r.answer).components(separatedBy: .newlines).filter { !$0.isEmpty }
+        var body = lines.first ?? ""
+        if body.hasSuffix(":"), lines.count > 1 { body += " " + lines[1] }  // "Your emails:" says little alone
+        return (r.title, body)
+    }
 }
 
 // MARK: markdown

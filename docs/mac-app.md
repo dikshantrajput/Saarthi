@@ -145,6 +145,10 @@ first time a task uses them. Click **Allow**.
   - **An error** says what went wrong in plain words, with one thing to try.
   - A receipt at the bottom: the route (rules, saved recipe, planner, screen), the time, model calls,
     and "no screenshots" when none were taken.
+- **Notification:** when a task ends while the popover is closed, a macOS notification shows the result
+  (and the first line of the answer). Click it to open the popover on the result card. macOS asks once
+  whether Saarthi may notify; System Settings → Notifications → Saarthi changes it. Not shown for a
+  task you stopped. Needs the built app (`swift build` binaries can't post notifications).
 - **The pony** follows the task: thinking between steps, running while a step runs, pause sign while it
   waits for your answer, a check mark when done, a warning sign after a failure.
 - **Approvals:** when a step needs your OK, the popover opens with a card at the top, above everything
@@ -192,9 +196,19 @@ first time a task uses them. Click **Allow**.
 - **Approval cards** lead with a plain question, "Send the email to Rahul with report.pdf attached?".
   The exact call is under **Exact step**. The planner writes that sentence for shell, AppleScript,
   click, menu and key steps (a short `intent` field, about 10 tokens). Other steps use templates.
-- **Spoken replies:** the result in one sentence, approval questions and errors. Never the log. By
-  default only for tasks you started by voice. Settings → Voice → Speak → *For every task* changes
-  that. The 🔈 button at the top of the popover mutes it. It uses the Indian English voice (Rishi) and
+- **Spoken replies** (Settings → Voice → Speak):
+  - **When it matters** (default):
+    - approval questions and errors that stop a task, always
+    - the answer when the task asked for something: up to 3 items, then "the rest is on screen"
+    - the one-sentence result only after a task that took over 10 seconds, or when the popover is
+      closed at the end. It closes for every task so the agent can work on the app in front, so in
+      practice the result is said unless you reopened the popover to watch.
+  - **After every task**: the result of every task too.
+  - **Never**.
+
+  Never the log or the steps, and nothing for a task you stopped. Speech stops when a new task
+  starts, when you press Stop, and when you start talking. The 🔈 button at the top of the popover
+  mutes it. It uses the Indian English voice (Rishi) and
   Hindi (Lekha) for Devanagari text. Better voices: System Settings → Accessibility → Spoken Content
   → System voice → Manage Voices → English (India).
 

@@ -59,13 +59,14 @@ final class Engine: ObservableObject {
     var onTaskEnd: ((TaskResult) -> Void)?
     /// What the engine made of an utterance (the "heard" event).
     var onHeard: (([String: Any]) -> Void)?
-    /// A short sentence worth saying aloud (an approval question, the result, an error), and
-    /// whether the task it belongs to was started by voice.
-    var onSpeak: ((String, Bool) -> Void)?
+    /// A sentence that is always worth saying aloud (unless speech is set to never): an approval
+    /// question, or an error that kept a task from starting. How a task ended goes to onTaskEnd.
+    var onSpeak: ((String) -> Void)?
+    /// A task started, or Stop was pressed: anything being said is out of date.
+    var onTaskStart: (() -> Void)?
+    var onStopRequested: (() -> Void)?
     /// The engine (re)started: anything it was transcribing is lost.
     var onEngineStart: (() -> Void)?
-    /// The running task was started by voice: its approvals and result are spoken.
-    @Published private(set) var taskByVoice = false
 
     private let settings: AppSettings
     private var proc: Process?
@@ -253,11 +254,10 @@ final class Engine: ObservableObject {
         do { try h.write(contentsOf: data) } catch { /* the exit handler reports it */ }
     }
 
-    func run(_ text: String, dryRun: Bool, byVoice: Bool = false) {
+    func run(_ text: String, dryRun: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         banner = nil
-        taskByVoice = byVoice
         if case .crashed = state { restart() }
         if proc == nil { start() }
         let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
@@ -295,6 +295,7 @@ final class Engine: ObservableObject {
 
     func stopTask() {
         guard running else { return }
+        onStopRequested?()
         stopRequestedAt = Date()
         setMascot(.paused)
         send(["cmd": "stop"])
@@ -403,6 +404,7 @@ final class Engine: ObservableObject {
             taskDryRun = (ev["dry_run"] as? Bool) == true
             appendLog("▶ \(task ?? "")\(taskDryRun ? "  (dry run)" : "")", .task)
             setMascot(.thinking)
+            onTaskStart?()
         case "task_end":
             running = false
             stopRequestedAt = nil
@@ -413,8 +415,6 @@ final class Engine: ObservableObject {
             appendLog("■ \(r.outcome)\(r.summary.isEmpty ? "" : ": \(r.summary)")", r.failed ? .error : .done)
             if !r.answer.isEmpty { appendLog(r.answer, .done) }
             result = r
-            if !r.spoken.isEmpty { onSpeak?(r.spoken, taskByVoice) }
-            taskByVoice = false
             if r.finished { setMascot(.done, for: 5) } else if r.stopped { setMascot(.idle) } else { setMascot(.error, for: 8) }
             task = nil
             onTaskEnd?(r)
@@ -426,7 +426,7 @@ final class Engine: ObservableObject {
             pending.append(ask)
             setMascot(.paused)
             onAsk?(ask)
-            if let said = ev["spoken"] as? String, !said.isEmpty { onSpeak?(said, taskByVoice) }
+            if let said = ev["spoken"] as? String, !said.isEmpty { onSpeak?(said) }
         case "answered":
             let id = ev["pending"] as? String ?? ""
             if let res = ev["result"] as? String, pending.contains(where: { $0.id == id }) {
@@ -456,8 +456,7 @@ final class Engine: ObservableObject {
             appendLog(text, .error)
             if (ev["where"] as? String) == "run" {
                 banner = text
-                onSpeak?(text, taskByVoice)
-                taskByVoice = false
+                onSpeak?(text)
             }
         default:
             break
@@ -487,7 +486,6 @@ final class Engine: ObservableObject {
 
     private func resetRunState() {
         running = false
-        taskByVoice = false
         task = nil
         pending.removeAll()
         stopRequestedAt = nil

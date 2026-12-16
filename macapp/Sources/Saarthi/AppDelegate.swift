@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UserNotifications
 
 /// A panel that never becomes key, so keystrokes the agent sends can't land in it.
 final class HUDPanel: NSPanel {
@@ -13,7 +14,7 @@ final class FirstClickHostingView<V: View>: NSHostingView<V> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
     let settings = AppSettings.shared
     lazy var engine = Engine(settings: settings)
     lazy var voice = VoiceController(settings: settings, engine: engine)
@@ -55,12 +56,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.sizingOptions = [.preferredContentSize]  // the popover grows with a long answer (up to a cap)
         popover.contentViewController = host
 
-        voice.runTask = { [weak self] text, dryRun, byVoice in
+        voice.runTask = { [weak self] text, dryRun in
             guard let self else { return }
             self.handBackFocus()
             // Let the app that was in front get focus back before the planner looks at it.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun, byVoice: byVoice) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun) }
         }
+        voice.popoverShown = { [weak self] in self?.popover.isShown ?? false }
+        engine.onTaskEnd = { [weak self] r in self?.taskEnded(r) }
+        if Self.canNotify { UNUserNotificationCenter.current().delegate = self }
         engine.onEngineStart = { [weak self] in self?.voice.engineRestarted() }
 
         hotKey = HotKey(onPress: { [weak self] in self?.hotKeyDown() },
@@ -226,6 +230,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateIndicators(running: Bool, asking: Bool, error: Bool) {
         statusItem.button?.image = menuBarIcon(dot: asking ? .systemOrange : (running ? .systemBlue : (error ? .systemRed : nil)))
         if running { showHUD() } else { hud?.orderOut(nil) }
+    }
+
+    // MARK: the end of a task
+
+    /// A `swift build` binary has no bundle identifier, and UNUserNotificationCenter crashes without one.
+    static var canNotify: Bool { Bundle.main.bundleIdentifier != nil }
+
+    private func taskEnded(_ r: TaskResult) {
+        voice.taskEnded(r)  // reads popover.isShown itself: decide before anything opens it
+        if !popover.isShown && !r.stopped { notify(r) }
+    }
+
+    /// The result for someone who isn't looking at the popover. Clicking it opens the popover on
+    /// the result card.
+    private func notify(_ r: TaskResult) {
+        guard Self.canNotify else { return }
+        let (title, body) = SpeechPolicy.notification(r)
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert]) { granted, _ in  // asks once; no sound: it may speak
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.threadIdentifier = "result"
+            center.add(UNNotificationRequest(identifier: "saarthi-result", content: content, trigger: nil))
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        DispatchQueue.main.async { self.showPopover() }
+        done()
+    }
+
+    /// Show it even though Saarthi counts as the active app (it is, right after a hand-back).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list])
     }
 
     // MARK: HUD

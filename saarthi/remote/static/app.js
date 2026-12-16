@@ -2,7 +2,8 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { running: false, prompts: new Map(), live: null, shotUrl: null, es: null };
+const state = { running: false, prompts: new Map(), live: null, shotUrl: null, es: null, steps: new Map(),
+  result: null, dryRun: false };
 
 async function api(path, body) {
   const opts = body === undefined
@@ -87,7 +88,7 @@ function addPrompt(ev) {
   state.prompts.set(ev.pending, { node, timer });
   $("prompts").appendChild(node);
   attention(true);
-  if (voice.byVoice && Date.now() / 1000 - ev.ts < 10) speak(ev.spoken);
+  if (fresh(ev) && voice.mode !== "never") speak(ev.spoken);  // approval questions: always, unless "never"
   node.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -100,13 +101,148 @@ function removePrompt(id) {
   if (state.prompts.size === 0) attention(false);
 }
 
+// ---- steps in plain words, and how the task ended --------------------------------
+
+const STEP_ICON = { run: "◌", ok: "✓", fail: "✗", skipped: "↷", dry: "👁" };
+
+function onStep(ev) {
+  let li = state.steps.get(ev.n);
+  if (!li) {
+    li = document.createElement("li");
+    li.append(Object.assign(document.createElement("span"), { className: "i" }), document.createElement("span"));
+    state.steps.set(ev.n, li);
+    $("steps").appendChild(li);
+    $("steps-empty").hidden = true;
+  }
+  li.className = ev.state;
+  li.firstChild.textContent = STEP_ICON[ev.state] || "·";
+  li.lastChild.textContent = ev.state === "dry" ? `${ev.text} (dry run: not done)` : ev.text;
+}
+
+function clearSteps() {
+  state.steps.clear();
+  $("steps").textContent = "";
+}
+
+// The planner's small markdown, built from DOM nodes: server text never goes through innerHTML.
+function inlineMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const re = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)]*\)|\*[^*\s][^*]*\*)/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) frag.append(text.slice(last, m.index));
+    const t = m[0];
+    let el;
+    if (t.startsWith("**") || t.startsWith("__")) { el = document.createElement("strong"); el.textContent = t.slice(2, -2); }
+    else if (t.startsWith("`")) { el = document.createElement("code"); el.textContent = t.slice(1, -1); }
+    else if (t.startsWith("[")) { el = document.createElement("span"); el.textContent = t.slice(1, t.indexOf("]")); }  // no links
+    else { el = document.createElement("em"); el.textContent = t.slice(1, -1); }
+    frag.append(el);
+    last = m.index + t.length;
+  }
+  if (last < text.length) frag.append(text.slice(last));
+  return frag;
+}
+
+function renderMarkdown(md, into) {
+  into.textContent = "";
+  let list = null;
+  let code = null;
+  for (const raw of md.split("\n")) {
+    if (raw.trim().startsWith("```")) {
+      if (code) { into.appendChild(code); code = null; } else { code = document.createElement("pre"); list = null; }
+      continue;
+    }
+    if (code) { code.textContent += (code.textContent ? "\n" : "") + raw; continue; }
+    const line = raw.trim();
+    if (!line) { list = null; continue; }
+    const bullet = /^([-*•+]|(\d{1,2})[.)])\s+(.*)$/.exec(line);
+    if (bullet) {
+      const tag = bullet[2] ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== tag) { list = document.createElement(tag); into.appendChild(list); }
+      const li = document.createElement("li");
+      li.appendChild(inlineMarkdown(bullet[3]));
+      list.appendChild(li);
+      continue;
+    }
+    list = null;
+    const h = /^#{1,6}\s+(.*)$/.exec(line);
+    const el = document.createElement(h ? "h4" : "p");
+    el.appendChild(inlineMarkdown(h ? h[1] : line));
+    into.appendChild(el);
+  }
+  if (code) into.appendChild(code);
+}
+
+function plainMarkdown(md) {
+  const div = document.createElement("div");
+  renderMarkdown(md, div);
+  return [...div.querySelectorAll("p, li, h4, pre")].map((n) => n.textContent).join("\n");
+}
+
+function receipt(s) {
+  const bits = [];
+  const route = (s.route || "").includes("screen") ? "screen" : s.route;
+  if (route) bits.push(route === "recipe" ? "saved recipe" : route);
+  if (s.wall_secs != null) bits.push(s.wall_secs < 10 ? `${Number(s.wall_secs).toFixed(1)} s` : `${Math.round(s.wall_secs)} s`);
+  if (s.model_calls != null) bits.push(s.model_calls === 0 ? "no AI" : `${s.model_calls} model call${s.model_calls === 1 ? "" : "s"}`);
+  if (s.screenshots != null) bits.push(s.screenshots === 0 ? "no screenshots" : `${s.screenshots} screenshot${s.screenshots === 1 ? "" : "s"}`);
+  if (state.dryRun || s.outcome === "dry-run") bits.push("dry run");
+  return bits.join(" · ");
+}
+
+// Same as the Mac app's TaskResult.
+function outcomeOf(s) {
+  if (s.outcome === "finished" || s.outcome === "dry-run") return "finished";
+  return ["stopped", "aborted", "rejected"].includes(s.outcome) ? "stopped" : "failed";
+}
+
+function showResult(ev) {
+  const s = ev.summary || {};
+  const kind = outcomeOf(s);
+  const answer = (s.answer || "").trim();
+  let title = s.final_text || "Done.";
+  if (kind === "failed") title = ev.problem || s.final_text || "That didn't finish.";
+  if (kind === "stopped") title = ev.problem || "Stopped.";
+  state.result = { ev, answer, title, kind };
+  const card = $("result");
+  card.className = `card result ${kind}`;
+  $("result-title").textContent = `${kind === "failed" ? "⚠ " : kind === "finished" ? "✓ " : ""}${title}`;
+  renderMarkdown(answer, $("result-answer"));
+  $("result-fix").hidden = !(kind === "failed" && ev.fix);
+  $("result-fix").textContent = ev.fix ? `Try: ${ev.fix}` : "";
+  $("result-receipt").textContent = receipt(s);
+  card.hidden = false;
+}
+
+// The speaking rules (the Mac app's SpeechPolicy): never logs or step lists; a task you stopped
+// says nothing; errors and answers always (unless "never"); a plain summary only after a long task
+// (over 10 s) or when this page isn't being looked at.
+function speechAtEnd(ev) {
+  const s = ev.summary || {};
+  const kind = outcomeOf(s);
+  if (voice.mode === "never" || kind === "stopped") return "";
+  if (kind === "failed") return ev.spoken || `${ev.problem || ""} ${ev.fix || ""}`;
+  if ((s.answer || "").trim()) return ev.spoken_answer || plainMarkdown(s.answer);
+  if (voice.mode === "always" || (s.wall_secs || 0) > 10 || document.hidden) return ev.spoken;
+  return "";
+}
+
+// Events replay when the page reconnects: only speak what just happened.
+function fresh(ev) { return Date.now() / 1000 - ev.ts < 10; }
+
 // ---- event feed ---------------------------------------------------------------
 
 function onEvent(ev) {
   switch (ev.type) {
     case "log": log(ev.text); break;
+    case "step": onStep(ev); break;
     case "task_start":
       setRunning(true);
+      state.dryRun = !!ev.dry_run;
+      clearSteps();
+      $("result").hidden = true;
+      if (fresh(ev)) stopSpeaking();  // whatever was being said is out of date
       log(`▶ ${ev.task}${ev.dry_run ? "  (dry run)" : ""}`, "task");
       break;
     case "task_end": {
@@ -115,8 +251,9 @@ function onEvent(ev) {
       const parts = [s.outcome, s.route, s.wall_secs != null ? `${s.wall_secs}s` : null].filter(Boolean);
       log(`■ ${parts.join(" · ")}${s.final_text ? ` — ${s.final_text}` : ""}`, s.outcome === "finished" ? "end" : "err");
       for (const id of [...state.prompts.keys()]) removePrompt(id);
-      if (voice.byVoice && Date.now() / 1000 - ev.ts < 10) speak(ev.spoken);
-      voice.byVoice = false;
+      for (const li of state.steps.values()) if (li.className === "run") li.className = outcomeOf(s) === "finished" ? "ok" : "fail";
+      showResult(ev);
+      if (fresh(ev)) speak(speechAtEnd(ev));
       break;
     }
     case "confirm":
@@ -179,7 +316,8 @@ function setLive(on) {
 
 const voice = {
   rec: null, stream: null, chunks: [], started: 0, downAt: 0, ignoreUp: false, limit: null,
-  countdown: null, byVoice: false, muted: localStorage.getItem("saarthi-muted") === "1", unlocked: false,
+  countdown: null, muted: localStorage.getItem("saarthi-muted") === "1", unlocked: false,
+  mode: localStorage.getItem("saarthi-speak") || "smart",   // smart | always | never
 };
 const MAX_RECORDING_MS = 30000;
 const RUN_DELAY_S = 3;
@@ -203,7 +341,7 @@ function setMic(mode) {
     : mode === "busy" ? "Transcribing…" : "🎤 Hold or tap to talk";
 }
 
-// ---- spoken replies: short things only (results, approval questions, errors), never the log ----
+// ---- spoken replies: short things only (answers, approval questions, errors), never the log ----
 
 function setMute(muted) {
   voice.muted = muted;
@@ -220,8 +358,14 @@ function pickVoice(text) {
   return voices.find((v) => norm(v.lang) === want) || voices.find((v) => norm(v.lang).startsWith("en-")) || null;
 }
 
-function speak(text) {
-  if (voice.muted || !text || !window.speechSynthesis) return;
+function stopSpeaking() {
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+
+// asked: the Speak button was pressed, which works even when muted.
+function speak(text, asked = false) {
+  if ((voice.muted && !asked) || !text || !window.speechSynthesis) return;
+  if (asked) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(text);
   if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = "en-IN"; }
@@ -289,7 +433,7 @@ async function upload() {
   if (!r || r.status !== 200) {
     const why = data.error || (r ? r.status : "no connection");
     log(`voice: ${why}`, "err");
-    speak("Sorry, I couldn't hear that.");
+    if (voice.mode !== "never") speak("Sorry, I couldn't hear that.");
     return;
   }
   onHeard(data);
@@ -302,7 +446,7 @@ function onHeard(h) {
     return;
   }
   log(`🎤 “${h.text || ""}” — ${h.detail}`, h.action === "refused" || h.action === "error" ? "err" : "");
-  speak(h.spoken || h.detail);
+  if (voice.mode !== "never") speak(h.spoken || h.detail);
 }
 
 // ---- show what was heard before it runs, so a misheard task can be cancelled ----------------
@@ -328,7 +472,6 @@ function cancelCountdown() {
 
 function runVoiceTask() {
   cancelCountdown();
-  voice.byVoice = true;
   $("task-form").requestSubmit();
 }
 
@@ -400,21 +543,19 @@ $("pair-form").onsubmit = (e) => {
 $("task-form").onsubmit = async (e) => {
   e.preventDefault();
   const task = $("task").value.trim();
-  const byVoice = voice.byVoice;
   cancelCountdown();
   if (!task) return;
+  unlockSpeech();  // iOS: the answer can only be spoken if speech was unlocked by a tap
   $("run").disabled = true;
   const r = await api("/api/task", { task, auto: $("auto").checked, dry_run: $("dry").checked });
-  if (r.status === 200) { $("task").value = ""; voice.byVoice = byVoice; }
+  if (r.status === 200) { $("task").value = ""; }
   else {
     log(`not started: ${r.data.error || r.status}`, "err");
     $("run").disabled = state.running;
-    if (byVoice) speak(`Not started. ${r.data.error || ""}`);
-    voice.byVoice = false;
+    if (voice.mode !== "never") speak(`Not started. ${r.data.error || ""}`);
   }
 };
-// Typing or tapping Run yourself means the task isn't a voice one; editing a heard task cancels its countdown.
-$("run").addEventListener("click", () => { voice.byVoice = false; });
+// Editing a heard task cancels its countdown.
 $("task").addEventListener("input", cancelCountdown);
 $("voice-cancel").onclick = () => { cancelCountdown(); $("task").focus(); };
 $("voice-now").onclick = runVoiceTask;
@@ -426,12 +567,33 @@ $("task").addEventListener("keydown", (e) => {
 });
 
 $("stop").onclick = async () => {
+  stopSpeaking();
   $("stop").textContent = "Stopping…";
   await api("/api/stop", {});
   setTimeout(() => { $("stop").textContent = "■ STOP"; }, 1500);
 };
 $("live").onchange = (e) => setLive(e.target.checked);
-$("clear").onclick = () => { $("log").textContent = ""; };
+$("clear").onclick = () => { $("log").textContent = ""; clearSteps(); $("steps-empty").hidden = false; };
+$("speak-mode").value = voice.mode;
+$("speak-mode").onchange = (e) => { voice.mode = e.target.value; localStorage.setItem("saarthi-speak", voice.mode); };
+$("result-copy").onclick = async () => {
+  const r = state.result;
+  if (!r) return;
+  const text = r.answer || r.title;
+  try { await navigator.clipboard.writeText(text); }
+  catch (_) {  // plain-HTTP LAN mode has no clipboard API
+    const t = Object.assign(document.createElement("textarea"), { value: text });
+    document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+  $("result-copy").textContent = "✓";
+  setTimeout(() => { $("result-copy").textContent = "⧉"; }, 1500);
+};
+$("result-speak").onclick = () => {
+  const r = state.result;
+  if (!r) return;
+  unlockSpeech();
+  speak(r.answer ? plainMarkdown(r.answer) : (r.kind === "failed" ? `${r.title} ${r.ev.fix || ""}` : r.title), true);
+};
 $("logout").onclick = async () => {
   if (!confirm("Log this phone out? You'll need a new pairing link.")) return;
   await api("/api/logout", {});

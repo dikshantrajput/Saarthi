@@ -75,8 +75,11 @@ and Hinglish all work, and names you list in Settings stay spelled exactly.
 - **"Yes" / "no"** (or "haan", "nahi") answer *safe* approval questions. **Risky steps never take a
   spoken answer: they need a click or a tap**, so a TV or a stray "yes" can't delete or send anything.
   The engine enforces this, not just the buttons.
-- **Spoken replies:** Saarthi says the result, approval questions and errors, never the log, in an Indian
-  English voice when there is one. There's a mute toggle.
+- **Spoken replies:** by default Saarthi says approval questions, errors, and answers to questions (the
+  first few items, then "the rest is on screen"); a plain "done" only after a long task or when you
+  aren't looking at the popover. Never the log. *After every task* and *never* are in Settings → Voice
+  (and at the bottom of the phone page). In an Indian English voice when there is one; there's a mute
+  toggle.
 
 Speech to text is OpenAI `gpt-transcribe` on the Mac: **$0.0045 a minute of speech** (about 27 cents an
 hour; a 3-second command costs $0.0002). The phone uploads its recording to the Mac, so the API key

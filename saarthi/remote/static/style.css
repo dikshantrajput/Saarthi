@@ -68,3 +68,28 @@ footer { display: flex; justify-content: space-between; align-items: center; mar
 .prompt .intent { font-size: 18px; margin: 4px 0 8px; }
 .prompt details summary { cursor: pointer; }
 .voice-hint:empty { display: none; }
+.result { border-color: var(--ok); }
+.result.failed { border-color: var(--danger); }
+.result.stopped { border-color: var(--line); }
+.result .top { align-items: flex-start; }
+.result h3 { flex: 1; margin: 0; }
+.result-buttons { display: flex; gap: 2px; }
+.answer { max-height: 55vh; overflow: auto; margin-top: 6px; }
+.answer ul, .answer ol { margin: 4px 0; padding-left: 20px; }
+.answer li { margin: 3px 0; }
+.answer h4 { margin: 8px 0 4px; }
+.answer p { margin: 4px 0; }
+.answer pre { white-space: pre-wrap; background: #0c0d10; padding: 8px; border-radius: 8px; font-size: 13px; }
+.answer:empty { display: none; }
+.fix { color: var(--warn); }
+#steps { list-style: none; padding: 0; margin: 0; }
+#steps li { padding: 4px 0; display: flex; gap: 8px; color: var(--muted); }
+#steps li .i { width: 18px; text-align: center; flex: none; }
+#steps li.run { color: var(--text); }
+#steps li.run .i { animation: spin 1s linear infinite; }
+#steps li.ok .i { color: var(--ok); }
+#steps li.fail { color: var(--danger); }
+@keyframes spin { to { transform: rotate(360deg); } }
+#details { margin-top: 8px; }
+#details summary { cursor: pointer; }
+select { font: inherit; background: #0c0d10; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px; }

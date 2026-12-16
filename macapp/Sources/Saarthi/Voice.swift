@@ -190,7 +190,8 @@ final class AppleTranscriber {
 /// - The engine decides what was meant (saarthi/voice.py): a task is shown in the field for a few
 ///   seconds, then runs unless cancelled or edited; "stop" stops; "yes"/"no" answers a SAFE approval.
 ///   Risky approvals refuse a spoken answer in the engine itself: they need a click.
-/// - Speaks only short things: the result, approval questions, errors. Never the log.
+/// - Speaks only short things: answers, approval questions, errors, sometimes the result (SpeechPolicy).
+///   Never the log. Stops when a task starts, Stop is pressed, or the person starts talking.
 final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     enum Phase { case idle, listening, transcribing }
 
@@ -202,7 +203,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     @Published private(set) var speaking = false
 
     /// Run a task the same way the Run button does (hand focus back, then run). Set by the app delegate.
-    var runTask: ((_ text: String, _ dryRun: Bool, _ byVoice: Bool) -> Void)?
+    var runTask: ((_ text: String, _ dryRun: Bool) -> Void)?
 
     private let settings: AppSettings
     private let engine: Engine
@@ -222,7 +223,9 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         super.init()
         synth.delegate = self
         engine.onHeard = { [weak self] ev in self?.heard(ev) }
-        engine.onSpeak = { [weak self] text, byVoice in self?.speakEvent(text, byVoice: byVoice) }
+        engine.onSpeak = { [weak self] text in self?.speakImportant(text) }
+        engine.onTaskStart = { [weak self] in self?.stopSpeaking() }
+        engine.onStopRequested = { [weak self] in self?.stopSpeaking() }
     }
 
     /// The names to keep exact, as a list (Settings > Voice).
@@ -339,7 +342,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         }
         show(text.isEmpty ? detail : "“\(text)”: \(detail)")
         let spoken = ev["spoken"] as? String ?? ""
-        speak(spoken.isEmpty ? detail : spoken)
+        speakImportant(spoken.isEmpty ? detail : spoken)
     }
 
     /// The engine never answered (it restarted): don't stay in "Transcribing…" for ever.
@@ -370,25 +373,33 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     }
 
     func runNow() {
-        let byVoice = countdownEnds != nil
         cancelCountdown()
-        submit(byVoice: byVoice)
+        submit()
     }
 
     /// The Run button, Return, and the end of a countdown all come here.
-    func submit(byVoice: Bool = false) {
+    func submit() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !engine.running else { return }
         cancelCountdown()
         draft = ""
         heardDraft = nil
-        runTask?(t, dryRun, byVoice)
+        runTask?(t, dryRun)
     }
 
     // MARK: speaking
 
-    private func speakEvent(_ text: String, byVoice: Bool) {
-        if byVoice || settings.speakMode == "always" { speak(text) }
+    /// Whether the popover is open (set by the app delegate): closed means the person looked away.
+    var popoverShown: () -> Bool = { false }
+
+    private func speakImportant(_ text: String) {
+        if SpeechPolicy.important(mode: settings.speakMode) { speak(text) }
+    }
+
+    /// A task ended: say the answer, an error, or (after a long task, or when nobody is looking at
+    /// the popover) the summary. See SpeechPolicy.
+    func taskEnded(_ r: TaskResult) {
+        if let text = SpeechPolicy.atTaskEnd(r, mode: settings.speakMode, popoverShown: popoverShown()) { speak(text) }
     }
 
     /// Says a short text. `asked`: the person pressed a Speak button, which works even when

@@ -25,7 +25,7 @@ final class AppSettings: ObservableObject {
     @Published var appleLocale: String { didSet { d.set(appleLocale, forKey: "appleLocale") } }  // en-IN | hi-IN
     @Published var voiceWords: String { didSet { d.set(voiceWords, forKey: "voiceWords") } }    // names to keep exact
     @Published var voiceMuted: Bool { didSet { d.set(voiceMuted, forKey: "voiceMuted") } }
-    @Published var speakMode: String { didSet { d.set(speakMode, forKey: "speakMode") } }       // voice | always
+    @Published var speakMode: String { didSet { d.set(speakMode, forKey: "speakMode") } }       // smart | always | never
     @Published var voiceRunDelay: Double { didSet { d.set(voiceRunDelay, forKey: "voiceRunDelay") } }
 
     static let defaultModel = "gpt-6.1-terra"
@@ -37,7 +37,7 @@ final class AppSettings: ObservableObject {
             "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
-            "voiceMuted": false, "speakMode": "voice", "voiceRunDelay": 3.0,
+            "voiceMuted": false, "speakMode": "smart", "voiceRunDelay": 3.0,
         ])
         model = d.string(forKey: "model") ?? Self.defaultModel
         effort = d.string(forKey: "effort") ?? "low"
@@ -56,7 +56,8 @@ final class AppSettings: ObservableObject {
         appleLocale = d.string(forKey: "appleLocale") ?? "en-IN"
         voiceWords = d.string(forKey: "voiceWords") ?? ""
         voiceMuted = d.bool(forKey: "voiceMuted")
-        speakMode = d.string(forKey: "speakMode") ?? "voice"
+        let mode = d.string(forKey: "speakMode") ?? "smart"
+        speakMode = mode == "voice" ? "smart" : mode  // "voice" (only voice tasks) was the old default
         voiceRunDelay = d.double(forKey: "voiceRunDelay")
     }
 }

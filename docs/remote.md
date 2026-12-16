@@ -137,9 +137,19 @@ themselves after 30 s.
 - **"Stop"** ("ruko", "bas") stops a running task. **"Yes" / "no"** ("haan", "nahi") answer a *safe*
   approval. **A risky approval (⚠) refuses any spoken answer: it needs a tap.** The Mac enforces this,
   for `/api/voice` and for `/api/answer` with `"via": "voice"`.
-- **Spoken replies:** for tasks you started by voice, the page reads out approval questions and the
-  result (`speechSynthesis`, Indian English voice when the phone has one). It never reads the log.
-  🔈 at the top mutes it.
+- **Result card:** when a task ends, the page shows the answer (for a question: a short list), or the
+  summary, or the error with one thing to try, plus a receipt (route, time, model calls, screenshots).
+  ⧉ copies it, 🔈 reads it all aloud. The steps show in plain words; the raw log is under **Details**.
+- **Spoken replies** (`speechSynthesis`, Indian English voice when the phone has one), the same rules as
+  the Mac app. **Speak** at the bottom of the page:
+  - *when it matters* (default): approval questions and errors, always; the answer to a question (up
+    to 3 items, then "the rest is on screen"); a plain "done" only after a task over 10 seconds, or
+    when the page isn't in front.
+  - *after every task*, or *never*.
+
+  It never reads the log or the steps, says nothing for a task you stopped, and stops talking when a
+  task starts, you press STOP, or you start recording. 🔈 at the top mutes it. On iPhone, speech works
+  after you've tapped Run, 🎤 or 🔈 once on the page.
 - **Cost:** $0.0045 per minute of audio (OpenAI pricing, Dec 2026); a 3-second command is about
   $0.0002. The server allows 120 recordings an hour. `runs/voice_usage.jsonl` on the Mac logs
   seconds and estimated cost per recording.
