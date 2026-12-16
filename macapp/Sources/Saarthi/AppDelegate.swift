@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showHUD() {
         if hud == nil {
-            let p = HUDPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 58),
+            let p = HUDPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 64),
                              styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
             p.isOpaque = false
             p.backgroundColor = .clear
@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         p.sharingType = settings.recordingMode ? .readOnly : .none
         if !p.isVisible, let screen = NSScreen.main {
             let f = screen.visibleFrame
-            p.setFrameOrigin(NSPoint(x: f.maxX - 380 - 16, y: f.maxY - 58 - 10))
+            p.setFrameOrigin(NSPoint(x: f.maxX - 400 - 16, y: f.maxY - 64 - 10))
         }
         p.orderFrontRegardless()
     }

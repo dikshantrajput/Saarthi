@@ -31,7 +31,11 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up Saarthi").font(.title2.bold())
+            HStack(spacing: 12) {
+                MascotView(state: perms.accessibility && perms.screenRecording && engine.hasKey ? .done : .idle,
+                           height: 84)
+                Text("Set up Saarthi").font(.title2.bold())
+            }
             Text("Saarthi does what you type by clicking, typing and running commands on this Mac. "
                  + "macOS asks you to allow that once.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +122,7 @@ struct GeneralTab: View {
     @ObservedObject var engine: Engine
     @State private var key = ""
     @State private var keyMessage: String?
-    @State private var hasStoredKey = Keychain.read() != nil
+    @State private var hasStoredKey = Keychain.exists()
     @State private var loginOn = LoginItem.enabled
     @State private var loginMessage = LoginItem.statusText
 

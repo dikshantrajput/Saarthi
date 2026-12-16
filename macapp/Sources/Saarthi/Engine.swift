@@ -16,6 +16,12 @@ struct PendingAsk: Identifiable, Equatable {
     let risk: String
 }
 
+/// The mascot's pose, from what the engine is doing. "listening" is set by the popover while
+/// the person types; the others come from engine events.
+enum MascotState: String, CaseIterable {
+    case idle, listening, thinking, working, paused, error, done
+}
+
 /// Runs `python -m macpilot bridge` as a child process and speaks its JSON-lines protocol
 /// (see macpilot/bridge.py). Because the engine is our child, macOS credits its Accessibility
 /// and Screen Recording use to this app. Everything here runs on the main thread.
@@ -39,6 +45,8 @@ final class Engine: ObservableObject {
     @Published private(set) var pairingURL: String?
     @Published private(set) var remoteError: String?
     @Published var banner: String?  // last task error, in plain words
+    @Published private(set) var mascot: MascotState = .idle
+    private var mascotRevert: DispatchWorkItem?
 
     /// Called when a new card arrives, so the app can show the popover.
     var onAsk: ((PendingAsk) -> Void)?
@@ -85,7 +93,24 @@ final class Engine: ObservableObject {
 
     // MARK: lifecycle
 
+    private var launching = false
+
+    /// Reading the Keychain can show a macOS prompt ("Saarthi wants to use…") after a rebuild
+    /// changed the signature. It waits for an answer, so it must never run on the main thread.
     func start() {
+        guard proc == nil, !launching else { return }
+        launching = true
+        state = .starting
+        DispatchQueue.global(qos: .userInitiated).async {
+            let key = Keychain.read()?.trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                self.launching = false
+                self.launch(key: key)
+            }
+        }
+    }
+
+    private func launch(key: String?) {
         guard proc == nil else { return }
         guard let python = Self.python else {
             state = .crashed("The engine is missing from this copy of Saarthi (no bundled Python). Rebuild it with scripts/build_app.sh.")
@@ -96,7 +121,7 @@ final class Engine: ObservableObject {
         // -I: ignore PYTHON* variables and user site-packages; -B: never write .pyc into the signed bundle.
         p.arguments = ["-I", "-B", "-m", "macpilot", "bridge"]
         p.currentDirectoryURL = Self.supportDir
-        p.environment = environment()
+        p.environment = environment(key: key)
 
         let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
         p.standardInput = inPipe
@@ -126,6 +151,7 @@ final class Engine: ObservableObject {
             try p.run()
         } catch {
             state = .crashed("Couldn't start the engine: \(error.localizedDescription)")
+            setMascot(.error)
             return
         }
         proc = p
@@ -140,7 +166,10 @@ final class Engine: ObservableObject {
     }
 
     func restart() {
-        guard let p = proc else { start(); return }
+        guard let p = proc else {
+            if !launching { start() }
+            return
+        }
         expectedExit = true
         restartWhenIdle = false
         p.terminationHandler = nil
@@ -176,7 +205,7 @@ final class Engine: ObservableObject {
         proc?.terminate()
     }
 
-    private func environment() -> [String: String] {
+    private func environment(key: String?) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         for k in ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__"] { env.removeValue(forKey: k) }
         // Apps opened from Finder get a bare PATH; the planner's shell commands need the usual ones.
@@ -193,7 +222,7 @@ final class Engine: ObservableObject {
         if settings.recordingMode { env["MACPILOT_OVERLAY_RECORDABLE"] = "1" } else {
             env.removeValue(forKey: "MACPILOT_OVERLAY_RECORDABLE")
         }
-        if let key = Keychain.read()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+        if let key, !key.isEmpty {
             env["OPENAI_API_KEY"] = key  // the Keychain wins over an inherited variable
         }
         return env
@@ -224,6 +253,7 @@ final class Engine: ObservableObject {
     func answer(_ ask: PendingAsk, approved: Bool, reason: String = "") {
         send(["cmd": "answer", "pending": ask.id, "approved": approved, "reason": reason])
         pending.removeAll { $0.id == ask.id }
+        if running { setMascot(busyPose) }
     }
 
     func verdict(_ ask: PendingAsk, _ v: String) {
@@ -234,6 +264,7 @@ final class Engine: ObservableObject {
     func stopTask() {
         guard running else { return }
         stopRequestedAt = Date()
+        setMascot(.paused)
         send(["cmd": "stop"])
     }
 
@@ -254,6 +285,21 @@ final class Engine: ObservableObject {
     func newPairingLink() { send(["cmd": "pair"]) }
 
     func clearLog() { log.removeAll() }
+
+    // MARK: mascot
+
+    /// Show a pose; with `secs`, go back to `then` afterwards (unless something else happened).
+    private func setMascot(_ s: MascotState, for secs: Double? = nil, then next: MascotState = .idle) {
+        mascotRevert?.cancel()
+        mascot = s
+        guard let secs else { return }
+        let w = DispatchWorkItem { [weak self] in self?.mascot = next }
+        mascotRevert = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + secs, execute: w)
+    }
+
+    /// The pose while a task runs and nobody is being asked anything.
+    private var busyPose: MascotState { pending.isEmpty ? .thinking : .paused }
 
     // MARK: events
 
@@ -293,6 +339,7 @@ final class Engine: ObservableObject {
         case "ready":
             startTimer?.invalidate()
             state = .ready
+            setMascot(.idle)
             updateStatus(ev)
             info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
             if settings.remoteOn { setRemote(on: true) }
@@ -301,12 +348,15 @@ final class Engine: ObservableObject {
             updateStatus(ev)
         case "log":
             appendLog(ev["text"] as? String ?? "")
+            // Each line is a step being taken: fly forward, then back to thinking.
+            if running && pending.isEmpty && stopRequestedAt == nil { setMascot(.working, for: 2.5, then: .thinking) }
         case "task_start":
             running = true
             task = ev["task"] as? String
             stopRequestedAt = nil
             let dry = (ev["dry_run"] as? Bool) == true ? "  (dry run)" : ""
             appendLog("▶ \(task ?? "")\(dry)", .task)
+            setMascot(.thinking)
         case "task_end":
             running = false
             stopRequestedAt = nil
@@ -316,6 +366,11 @@ final class Engine: ObservableObject {
             let text = s["final_text"] as? String ?? ""
             appendLog("■ \(outcome)\(text.isEmpty ? "" : ": \(text)")", outcome == "error" ? .error : .done)
             if outcome == "error" { banner = text }
+            switch outcome {
+            case "finished", "dry-run": setMascot(.done, for: 5)
+            case "stopped", "aborted": setMascot(.idle)
+            default: setMascot(.error, for: 8)  // error, max_steps, failed...
+            }
             task = nil
             onTaskEnd?()
             if restartWhenIdle { restart() }
@@ -323,6 +378,7 @@ final class Engine: ObservableObject {
             let ask = PendingAsk(id: ev["pending"] as? String ?? "", kind: type,
                                  label: ev["label"] as? String ?? "", risk: ev["risk"] as? String ?? "")
             pending.append(ask)
+            setMascot(.paused)
             onAsk?(ask)
         case "answered":
             let id = ev["pending"] as? String ?? ""
@@ -330,6 +386,7 @@ final class Engine: ObservableObject {
                 appendLog(res == "timeout" ? "No answer in time, so it was not run." : "Question closed (\(res)).")
             }
             pending.removeAll { $0.id == id }  // answered here, on the phone, or timed out
+            if running && stopRequestedAt == nil { setMascot(busyPose) }
         case "remote":
             remoteOn = ev["on"] as? Bool ?? false
             remotePublic = ev["public"] as? String
@@ -365,6 +422,7 @@ final class Engine: ObservableObject {
         }
         let how = signal ? "was killed (signal \(code))" : "stopped unexpectedly (exit code \(code))"
         state = .crashed("The engine \(how)\(wasRunning ? " during a task" : ""). \(lastError())")
+        setMascot(.error)
         appendLog("--- engine \(how) ---", .error)
     }
 

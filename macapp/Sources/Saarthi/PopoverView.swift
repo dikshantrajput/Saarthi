@@ -36,11 +36,15 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        HStack {
-            Image(systemName: "cursorarrow.rays").font(.title3)
-            Text("Saarthi").font(.headline)
-            Circle().fill(dotColor).frame(width: 8, height: 8).help(stateText)
-            Text(stateText).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            MascotView(state: mascotState, height: 64)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Saarthi").font(.headline)
+                HStack(spacing: 5) {
+                    Circle().fill(dotColor).frame(width: 8, height: 8).help(stateText)
+                    Text(stateText).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Spacer()
             Menu {
                 Button("Settings…", action: actions.openSettings)
@@ -52,6 +56,13 @@ struct PopoverView: View {
             } label: { Image(systemName: "gearshape") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28)
         }
+    }
+
+    /// Listening while the person types a task; otherwise whatever the engine is doing.
+    private var mascotState: MascotState {
+        if case .crashed = engine.state { return .error }
+        if !engine.running && engine.mascot == .idle && !text.isEmpty { return .listening }
+        return engine.mascot
     }
 
     private var dotColor: Color {
@@ -256,12 +267,8 @@ struct HUDView: View {
     let openPopover: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            if engine.pending.isEmpty {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
-            }
+        HStack(spacing: 8) {
+            MascotView(state: engine.mascot, height: 54)
             VStack(alignment: .leading, spacing: 2) {
                 Text(engine.pending.isEmpty ? (engine.task ?? "Working…") : "Waiting for your answer")
                     .font(.callout.weight(.semibold)).lineLimit(1)
@@ -278,8 +285,8 @@ struct HUDView: View {
             .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
             .disabled(engine.stopRequestedAt != nil)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(width: 380, height: 58)
+        .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 4)
+        .frame(width: 400, height: 64)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 }

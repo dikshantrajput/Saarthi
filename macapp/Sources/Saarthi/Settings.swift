@@ -64,6 +64,15 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Whether a key is saved, without reading it: this never shows a Keychain prompt.
+    static func exists() -> Bool {
+        var q = query
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess
+    }
+
     /// Returns nil on success, or a plain-words error.
     static func save(_ key: String) -> String? {
         let data = Data(key.utf8)
