@@ -93,3 +93,21 @@ footer { display: flex; justify-content: space-between; align-items: center; mar
 #details { margin-top: 8px; }
 #details summary { cursor: pointer; }
 select { font: inherit; background: #0c0d10; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+
+/* live voice */
+.live { border-color: var(--accent); position: sticky; top: 8px; z-index: 6; }
+.live-state { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dot.listening { background: var(--ok); }
+.dot.thinking { background: var(--warn); }
+.dot.working { background: var(--accent); }
+.dot.speaking { background: #b07cff; }
+.dot.tap { background: var(--danger); animation: pulse 1s ease-in-out infinite; }
+.wave { display: flex; gap: 3px; align-items: center; height: 28px; }
+.wave i { display: block; width: 4px; border-radius: 2px; background: var(--accent); height: 3px; }
+.transcript { list-style: none; padding: 0; margin: 6px 0; max-height: 30vh; overflow: auto; font-size: 15px; }
+.transcript li { padding: 3px 0; }
+.transcript li.you::before { content: "You: "; color: var(--muted); }
+.transcript li.saarthi::before { content: "Saarthi: "; color: var(--accent); }
+.transcript li.note { color: var(--muted); font-size: 13px; }
+#live-start.on { background: var(--accent); color: #fff; }
+.live-error { border-color: var(--danger); color: var(--text); }

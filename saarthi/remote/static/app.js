@@ -88,7 +88,7 @@ function addPrompt(ev) {
   state.prompts.set(ev.pending, { node, timer });
   $("prompts").appendChild(node);
   attention(true);
-  if (fresh(ev) && voice.mode !== "never") speak(ev.spoken);  // approval questions: always, unless "never"
+  if (fresh(ev) && voice.mode !== "never" && !liveOn()) speak(ev.spoken);  // approval questions: always, unless "never"
   node.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -229,6 +229,9 @@ function speechAtEnd(ev) {
   return "";
 }
 
+// live.js sets this while a live call is on.
+function liveOn() { return !!(window.liveActive && window.liveActive()); }
+
 // Events replay when the page reconnects: only speak what just happened.
 function fresh(ev) { return Date.now() / 1000 - ev.ts < 10; }
 
@@ -254,7 +257,7 @@ function onEvent(ev) {
       for (const id of [...state.prompts.keys()]) removePrompt(id);
       for (const li of state.steps.values()) if (li.className === "run") li.className = outcomeOf(s) === "finished" ? "ok" : "fail";
       showResult(ev);
-      if (fresh(ev)) speak(speechAtEnd(ev));
+      if (fresh(ev) && !liveOn()) speak(speechAtEnd(ev));
       break;
     }
     case "confirm":
@@ -264,6 +267,7 @@ function onEvent(ev) {
       if (ev.result === "timeout") log("(no answer in time: treated as no)", "err");
       break;
   }
+  if (window.liveEvent) window.liveEvent(ev);  // live.js: notes for the voice model, calls ending
 }
 
 function connect() {
@@ -526,6 +530,7 @@ async function start() {
   setMac(s);
   setRunning(s.running);
   setupMic(s);
+  if (window.setupLive) window.setupLive(s);
   connect();
   setInterval(async () => {
     const t = await api("/api/state").catch(() => null);

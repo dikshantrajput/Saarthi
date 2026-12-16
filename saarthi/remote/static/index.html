@@ -34,6 +34,22 @@
   </section>
 
   <main id="main" hidden>
+    <!-- live voice: a conversation with Saarthi; tool calls go to /api/task, /api/stop, /api/answer -->
+    <section id="live-panel" class="card live" hidden>
+      <div class="row space">
+        <div class="live-state"><span id="live-dot" class="dot"></span> <span id="live-state">Connecting…</span></div>
+        <div id="live-wave" class="wave" aria-hidden="true"></div>
+      </div>
+      <div class="row">
+        <button type="button" id="live-mute" class="secondary">🎙 Mute</button>
+        <button type="button" id="live-hangup" class="danger">Hang up</button>
+      </div>
+      <p id="live-cost" class="muted"></p>
+      <ol id="live-transcript" class="transcript"></ol>
+      <p class="muted">Keep this page open: on an iPhone, locking it or switching apps ends the call.</p>
+    </section>
+    <p id="live-error" class="card live-error" hidden></p>
+
     <form id="task-form" class="card">
       <textarea id="task" rows="3" placeholder="What should your Mac do?" enterkeyhint="send"></textarea>
       <div class="row">
@@ -47,6 +63,7 @@
       </div>
       <div class="row">
         <button type="button" id="mic" class="secondary" hidden>🎤 Hold or tap to talk</button>
+        <button type="button" id="live-start" class="secondary" hidden title="Talk with Saarthi: interrupt it, ask follow-ups">〰 Live</button>
         <button type="submit" id="run" class="primary">Run</button>
       </div>
       <p id="mic-note" class="muted" hidden></p>
@@ -132,6 +149,8 @@
     </div>
   </template>
 
+  <video id="keep-awake" muted playsinline loop hidden></video>
   <script src="/app.js"></script>
+  <script src="/live.js"></script>
 </body>
 </html>
