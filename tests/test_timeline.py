@@ -45,7 +45,7 @@ class Words(unittest.TestCase):
         self.assertEqual(progressive("Make a note"), "Making a note")
         self.assertEqual(progressive("Your new window"), "Your new window")  # not a verb: left alone
         self.assertEqual(progress("open_url", {"url": "https://mail.google.com/mail/u/0/#search/is%3Aunread"}),
-                         "Searching Gmail for is:unread")
+                         "Opening your unread emails in Gmail")
 
 
 class Errors(unittest.TestCase):

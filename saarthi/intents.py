@@ -52,7 +52,10 @@ def _url_intent(url: str) -> str:
                 return "Open a Gmail draft"
             m = re.search(r"#search/([^/]+)", u)
             if m:
-                return f"Search Gmail for {unquote(m.group(1)).replace('+', ' ')}"
+                q = unquote(m.group(1)).replace("+", " ").strip()
+                if q.lower() in ("is:unread", "in:inbox is:unread", "is:unread in:inbox"):
+                    return "Open your unread emails in Gmail"  # said aloud, so not "is colon unread"
+                return f"Search Gmail for {q}"
             return "Open Gmail"
         if "calendar.google.com" in host:
             return "Open a Google Calendar event draft"
@@ -140,6 +143,33 @@ def describe_screen(name: str, inp: dict) -> str:
     else:
         s = f"Do a screen action ({name.replace('_', ' ')})"
     return as_question(s)
+
+
+# ---- where a step happens, for the narrator: "Gmail's taking a moment to load" ---------- #
+
+SITES = {"mail.google.com": "Gmail", "calendar.google.com": "Google Calendar", "docs.google.com": "Google Docs",
+         "drive.google.com": "Google Drive", "web.whatsapp.com": "WhatsApp", "youtube.com": "YouTube",
+         "m.youtube.com": "YouTube", "github.com": "GitHub", "outlook.live.com": "Outlook",
+         "outlook.office.com": "Outlook"}
+
+
+def place_of(name: str, a: dict) -> str | None:
+    """The app or site a planner call works in, when it says: Gmail, Notes, Safari. None if unknown."""
+    if name == "open_app":
+        return a.get("name") or None
+    if name == "open_url":
+        p = urlparse((a.get("url") or "").strip())
+        if p.scheme in ("http", "https"):
+            host = p.netloc.lower().removeprefix("www.")
+            return SITES.get(host, host or None)
+        if p.scheme == "x-apple.systempreferences":
+            return "System Settings"
+        return a.get("browser") or None
+    if name == "run_applescript":
+        return _app_in_script(a.get("script", ""))
+    if name == "run_shortcut":
+        return "Shortcuts"
+    return a.get("app") or None
 
 
 # ---- the same step as progress, for a timeline: "Opening your unread emails" ----------------- #

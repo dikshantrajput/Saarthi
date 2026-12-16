@@ -10,6 +10,7 @@ from saarthi import overlay_client as fx
 from saarthi.errors import API_RETRIES, API_TIMEOUT
 from saarthi.intents import describe_screen
 from saarthi.keyboard import Modifiers, parse_combo, press_combo, type_text
+from saarthi.narrator import screen_milestone
 from saarthi.runlog import describe
 from saarthi.safety import RISKY_KEYS
 from saarthi.screen import MEDIA_TYPE, Screen, img_b64
@@ -176,6 +177,8 @@ def run_screen_claude(task: str, args, log, io) -> tuple[str, str, dict]:
             for b in response.content:
                 if b.type == "thinking" and getattr(b, "thinking", ""):
                     io.say(f"  [screen {step}] … {b.thinking.strip()}")
+                    if response.stop_reason != "end_turn":
+                        screen_milestone(io, b.thinking)
                 elif b.type == "text" and b.text.strip():
                     final = b.text.strip()
                     io.say(f"  [screen {step}] {final}")

@@ -89,6 +89,12 @@ TOOLS = [
        "browser, Spotify, Music). play_pause toggles. Prefer this over finding a Pause button.",
        {"key": {"type": "string", "enum": ["play_pause", "next", "previous"]}}),
     fn("wait", "Wait for something to finish loading.", {"seconds": {"type": "number"}}),
+    fn("tell_user", "Tell the person something while you work. ONLY in the same reply as other actions, never on "
+       "its own (that would cost a whole extra turn). Only for tasks longer than a couple of steps. "
+       "kind milestone: a new phase starts (opening Gmail, found 3 unread). kind finding: part of what they asked "
+       "for, as soon as you know it, one short sentence (\"First one's from Amagi, about a postal ballot\").",
+       {"text": {"type": "string", "description": "under 12 plain words, spoken aloud"},
+        "kind": {"type": "string", "enum": ["milestone", "finding"]}}),
     fn("done", "Finish the task. Send it in the SAME reply as your last action(s), not in a separate turn.",
        {"summary": {"type": "string", "description": "one short sentence saying what you did"},
         "answer": {**NSTR, "description": "when the task asks for information: the information itself, in short "
@@ -146,6 +152,12 @@ when the list isn't enough. Prefer a URL that lands straight on what you need (a
 wait about 2 seconds and read_text in the same reply. Scriptable apps (Mail, Notes, Calendar, Reminders)
 can usually answer with one run_applescript, with no UI at all.
 
+Talking while you work: tasks longer than a couple of steps feel slow in silence. In the SAME reply as
+your next actions (never on its own), add tell_user: a milestone when a new phase starts ("Opening
+Gmail", "Found 3 unread"), and a finding as soon as you know part of the answer, one short sentence
+("First one's from Amagi, about a postal ballot"), e.g. tell the first email's gist in the reply that
+opens the second. Under 12 words. None for short tasks; never narrate single clicks.
+
 Rules:
 - Check state with read-only commands when unsure, but don't re-verify obvious successes.
 - Never enter passwords, buy things, send messages/emails, or delete anything unless the task says so.
@@ -160,7 +172,7 @@ Rules:
 
 
 READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "read_text", "wait",
-             "use_screen", "highlight", "clear_highlights"}
+             "use_screen", "highlight", "clear_highlights", "tell_user"}
 NO_ASK = READ_ONLY | {"open_app", "open_url", "media_key"}   # never prompt for these (unless risky)
 UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut"}
 QUIET = {"get_ui", "read_text", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait"}  # no status pill

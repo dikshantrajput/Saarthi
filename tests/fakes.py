@@ -56,8 +56,14 @@ class SilentIO(ConsoleIO):
         super().__init__(auto=True)
         self.lines, self.asked, self.answers = [], [], list(answers or [])
         self.intents = []  # the plain-language question of every confirm, asked or not
+        self.tells, self.steps = [], []
 
     def say(self, text): self.lines.append(text)
+    def tell(self, text, kind="milestone"): self.tells.append((kind, text))
+
+    def step(self, text, state="run", n=None, **meta):
+        self.steps.append((text, state, meta))
+        return super().step(text, state, n)
 
     def confirm(self, label, risk, intent=""):
         self.intents.append(intent)

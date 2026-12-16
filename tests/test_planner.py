@@ -23,6 +23,37 @@ class PlannerLoop(unittest.TestCase):
         self.assertEqual((outcome, text, stats["model_calls"]), ("finished", "opened compose", 1))
         self.assertEqual(ax.pressed, [1])
 
+    def test_tell_user_rides_along_with_actions_and_costs_no_model_call(self):
+        io = SilentIO()
+        (outcome, _, stats), client, ax = self.run_planner(
+            [[call("tell_user", 1, text="Found 3 unread", kind="milestone"), call("press", 2, id=1),
+              call("tell_user", 3, text="First one's from Amagi", kind="finding"),
+              call("done", 4, summary="read them", answer="- Amagi")]], io=io, task="read my emails and tell me")
+        self.assertEqual((outcome, stats["model_calls"], stats["actions"]), ("finished", 1, 1))
+        self.assertEqual(io.tells, [("milestone", "Found 3 unread"), ("finding", "First one's from Amagi")])
+        self.assertEqual((stats["tells"], stats["tell_only_turns"]), (2, 0))
+        self.assertEqual(ax.pressed, [1])
+        self.assertNotIn("tell_user", [s["tool"] for s in stats["steps"]])  # recipes never replay it
+        tools = {t["name"] for t in client.requests[0]["tools"]}
+        self.assertIn("tell_user", tools)
+        self.assertIn("never on its own", client.requests[0]["instructions"])
+
+    def test_a_tell_user_alone_is_counted(self):
+        (_, _, stats), _, _ = self.run_planner([[call("tell_user", 1, text="Opening Gmail", kind="milestone")],
+                                                [call("done", 2, summary="x")]])
+        self.assertEqual((stats["model_calls"], stats["tell_only_turns"]), (2, 1))
+
+    def test_steps_carry_the_app_and_a_new_phase(self):
+        io = SilentIO()
+        self.run_planner([[call("open_url", 1, url="https://mail.google.com/mail/u/0/#search/is%3Aunread", browser=None),
+                           call("read_text", 2, app="Google Chrome", max_chars=None),
+                           call("read_text", 3, app="Google Chrome", max_chars=None),
+                           call("done", 4, summary="x", answer="- a")]], io=io)
+        runs = [(t, m) for t, st, m in io.steps if st == "run"]
+        self.assertEqual(runs[0], ("Opening your unread emails in Gmail", {"app": "Gmail", "phase": True}))
+        self.assertTrue(runs[1][1]["phase"])      # another app, and the first reading
+        self.assertFalse(runs[2][1]["phase"])     # the same again: not a milestone
+
     def test_ui_list_is_attached_up_front(self):
         _, client, _ = self.run_planner([[call("done", 1, summary="x")]])
         self.assertIn("[1] button 'Compose'", client.requests[0]["input"][0]["content"])

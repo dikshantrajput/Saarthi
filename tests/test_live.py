@@ -226,21 +226,23 @@ class HubTests(unittest.TestCase):
         self.assertTrue(refused["cap_reached"])
         self.assertIn("Push to talk still works", refused["error"])
 
-    def test_one_progress_line_for_a_long_task(self):
-        release = threading.Event()
-        self.runner.run_task = blocking_task(release)
+    def test_the_narrators_lines_reach_the_voice_model(self):
         self.hub.start("mac")
-        self.runner.start("open Notes", {})
-        self.runner.started_at = self.now[0] - 12
-        try:
-            self.hub.tick()
-            self.hub.tick()
-            nudges = [n for n in self.events("live_note") if "Still working" in n["text"]]
-            self.assertEqual(len(nudges), 1)
-            self.assertTrue(nudges[0]["respond"])
-        finally:
-            release.set()
-            self.runner._thread.join(3)
+        self.hub.tick([{"type": "say", "kind": "milestone", "text": "Opening Gmail.", "via": "live"},
+                       {"type": "say", "kind": "finding", "text": "First one's from Amagi.", "via": "live"},
+                       {"type": "say", "kind": "ack", "text": "", "via": "live"},       # the model says "On it"
+                       {"type": "say", "kind": "final", "text": "x", "via": "live"}])   # task_end covers it
+        notes = self.events("live_note")
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(all(n["respond"] for n in notes))
+        self.assertIn("Opening Gmail.", notes[0]["text"])
+        self.assertIn("one short sentence", notes[1]["text"])
+
+    def test_the_end_note_doesnt_repeat_findings(self):
+        note = live.note_for({"type": "task_end", "task": "t", "said_findings": ["a", "b", "c"],
+                              "summary": {"outcome": "finished", "answer": "- one\n- two\n- three"}})
+        self.assertIn("Don't repeat", note["text"])
+        self.assertIn("That's all three; the full text is on screen.", note["text"])
 
     def test_a_front_end_that_went_away_is_ended(self):
         c = self.hub.start("phone:x")["call"]

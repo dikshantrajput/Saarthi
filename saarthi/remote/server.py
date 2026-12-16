@@ -257,6 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         return {"version": __version__, "running": r.running, "task": r.task, "last_id": self.app.bus.last_id,
                 "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
                 "default_auto": self.app.default_auto,
+                "talk": r.narrator.level if r.narrator else "normal",
                 "voice": self.app.transcribe is not None or bool(os.environ.get("OPENAI_API_KEY")),
                 "live": {"available": self.app.mint is not None or bool(os.environ.get("OPENAI_API_KEY")),
                          "call": self.app.live.call["id"] if self.app.live.call else None,
@@ -313,13 +314,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._live(path, body, session, who)
         if path == "/api/task" and body.get("via") == "live":
             task = str(body.get("task", ""))
-            opts = {"auto": bool(body.get("auto")), "dry_run": False}
+            opts = {"auto": bool(body.get("auto")), "dry_run": False, "via": "live"}
             res = live.run_task(self.app.runner, task, opts, str(body.get("when") or "now"))
             self.app.audit("task", task=task[:300], via="live", ok=res["ok"], error=res.get("error"), **who)
             self._json(200, res)  # the model hears the result, refusals included
         elif path == "/api/task":
             task = str(body.get("task", ""))
-            opts = {"auto": bool(body.get("auto")), "dry_run": bool(body.get("dry_run"))}
+            opts = {"auto": bool(body.get("auto")), "dry_run": bool(body.get("dry_run")),
+                    "via": "phone-voice" if body.get("via") == "voice" else "phone"}
             err = self.app.runner.start(task, opts)
             self.app.audit("task", task=task[:300], ok=err is None, error=err, **opts, **who)
             self._json(409 if err else 200, {"error": err} if err else {"ok": True})
@@ -337,6 +339,9 @@ class Handler(BaseHTTPRequestHandler):
             res = live.stop_task(self.app.runner)
             self.app.audit("stop", ok=res["ok"], via=body.get("via"), **who)
             self._json(200, res if body.get("via") == "live" else {"ok": res["ok"]})
+        elif path == "/api/narrator":
+            n = self.app.runner.narrator
+            self._json(200, n.command(body) if n else {"ok": False, "error": "no narrator"})
         elif path == "/api/logout":
             self.app.auth.revoke(self._token())
             self.app.audit("logout", **who)

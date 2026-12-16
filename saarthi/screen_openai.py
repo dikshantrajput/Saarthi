@@ -11,6 +11,7 @@ from saarthi import overlay_client as fx
 from saarthi.errors import API_RETRIES, API_TIMEOUT
 from saarthi.intents import describe_screen
 from saarthi.keyboard import Modifiers, map_key, type_text
+from saarthi.narrator import screen_milestone
 from saarthi.runlog import describe
 from saarthi.safety import RISKY_KEYS
 from saarthi.screen import MEDIA_TYPE, Screen, img_b64
@@ -181,6 +182,8 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
                 io.say(f"  [screen {step}] {final}")
 
             calls = [item for item in resp.output if item.type == "computer_call"]
+            if calls and resp.output_text:
+                screen_milestone(io, resp.output_text)
             n = sum(len(c.actions or ([c.action] if c.action else [])) for c in calls)
             io.say(f"  [screen {step}] model call {dt:.1f}s, {n} action(s)")
             if not calls:

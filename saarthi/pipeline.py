@@ -144,7 +144,7 @@ def run_task(task: str, args, io) -> dict:
             outcome, text = "error", screen_permission_help()
             io.say(f"[screen] {text}")
         else:
-            n = io.step("Working on the screen with screenshots")
+            n = io.step("Working on the screen with screenshots", phase=True)  # a milestone: said aloud
             try:
                 outcome, text, screen_stats = run_screen(handoff, args, log, io)
             except KeyboardInterrupt:

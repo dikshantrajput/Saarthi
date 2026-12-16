@@ -11,14 +11,19 @@ class ConsoleIO:
     def say(self, text: str) -> None:
         print(text)
 
-    def step(self, text: str, state: str = "run", n: int | None = None) -> int:
+    def step(self, text: str, state: str = "run", n: int | None = None, **meta) -> int:
         """A step in plain words, for a front end's timeline ("Opening your unread emails").
         Without n it starts a new step and returns its number; with n it updates that step.
-        state: run | ok | fail | skipped | dry. The terminal already prints the exact call."""
+        state: run | ok | fail | skipped | dry. The terminal already prints the exact call.
+        meta: app, phase (a new phase starts here): what the narrator uses (narrator.py)."""
         if n is None:
             self._steps = getattr(self, "_steps", 0) + 1
             return self._steps
         return n
+
+    def tell(self, text: str, kind: str = "milestone") -> None:
+        """A line for the person while the task runs (the planner's tell_user)."""
+        print(f"  » {text}")
 
     def checkpoint(self) -> None:
         """Called between steps and before every action. The remote IO raises

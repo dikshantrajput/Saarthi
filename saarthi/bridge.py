@@ -3,7 +3,8 @@
 The app starts this as a child process and talks to it in JSON lines, one object per line.
 
 Commands (app -> stdin):
-  {"cmd": "run", "task": "...", "auto": bool, "dry_run": bool, "review": bool, "model": "...", "effort": "..."}
+  {"cmd": "run", "task": "...", "auto": bool, "dry_run": bool, "review": bool, "model": "...", "effort": "...",
+   "via": "typed" | "voice"}   voice: push to talk (the narrator says "On it." for those)
   {"cmd": "answer", "pending": "confirm-3", "approved": bool, "reason": "..."}   approval card
   {"cmd": "answer", "pending": "verdict-4", "verdict": "y" | "n" | "partial"}    "did it work?"
   {"cmd": "stop"}                                     stop the running task before its next step
@@ -16,6 +17,9 @@ Commands (app -> stdin):
   {"cmd": "remote", "on": bool, "mode": "tailscale" | "lan" | "local", "allow_users": [...]}
   {"cmd": "pair"}                                     a new one-time pairing link for the phone
   {"cmd": "status"}                                   permissions, key, running task, remote
+  {"cmd": "narrator", "level": "chatty" | "normal" | "quiet", "talking": bool, "mic_busy": bool, "clear": true}
+        any of these: the talk level (Settings), the person is talking (push to talk or live voice
+        activity), another app is using the mic, Esc. See saarthi/narrator.py.
   {"cmd": "quit"}
 
 Live voice (saarthi/live.py). The app owns the microphone and the Realtime connection; the voice
@@ -39,7 +43,9 @@ While a call is live the bus also carries "live" (a call started or ended, on ei
 "live_note" events (what the engine tells the voice model: live.note_for).
 
 Events (stdout -> app): every EventBus event (log, step, confirm, verdict, answered, task_start,
-task_end), plus the bridge's own: ready, status, error, remote, pong, heard. Each has a "type".
+task_end, and the narrator's tell, say, say_clear, talk), plus the bridge's own: ready, status,
+error, remote, pong, heard. Each has a "type". What to say while a task runs comes only from "say"
+events (saarthi/narrator.py): the app speaks those, and nothing else, for a task.
 A step is one action in plain words for the timeline: {"n", "text", "state"}, state run, then ok or
 fail (also skipped: rejected with a reason; dry: not run in a dry run); "log" lines are the raw detail.
 A confirm carries "intent" (one plain question, e.g. "Send the email to Rahul?") and "spoken";
@@ -178,7 +184,7 @@ class Bridge:
         """Runs one command. Returns False when the bridge should exit."""
         cmd = msg.get("cmd")
         if cmd == "run":
-            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort")}
+            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort", "via")}
             if msg.get("via") == "live":
                 self.ack(msg, live.run_task(self.runner, str(msg.get("task") or ""), opts, str(msg.get("when") or "now")))
                 return True
@@ -218,6 +224,9 @@ class Bridge:
             self.live_cmd(msg)
         elif cmd == "live_settings":
             self.configure_live(msg)
+        elif cmd == "narrator":
+            n = self.runner.narrator
+            self.ack(msg, n.command(msg) if n else {"ok": False, "error": "no narrator"})
         elif cmd == "live_usage":
             self.ack(msg, self.live.usage(str(msg.get("call") or ""), msg.get("usage"), msg.get("transcription")))
         elif cmd == "voice_preview":

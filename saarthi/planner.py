@@ -17,7 +17,7 @@ import time
 from saarthi import overlay_client as fx
 from saarthi.console import ConsoleIO
 from saarthi.errors import API_RETRIES, API_TIMEOUT
-from saarthi.intents import progress
+from saarthi.intents import place_of, progress
 from saarthi.tools import (
     BY_ELEMENT,
     PLANNER_PROMPT,
@@ -47,6 +47,7 @@ RECORDED = {"run_shell", "run_applescript", "run_shortcut", "open_app", "open_ur
 UI_UNCHANGED = "Current UI: unchanged since the last list; its ids are still valid."
 # Lookups the model makes for itself: in the raw log ("Details"), not in the step timeline.
 NOT_A_STEP = {"get_ui", "list_menus", "app_dictionary", "list_shortcuts", "wait", "clear_highlights"}
+TELL_KINDS = ("milestone", "finding")
 
 
 def ui_context(ax, limit: int = 60) -> str:
@@ -78,13 +79,15 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
         ax = AX()
     io = io or ConsoleIO(args.auto)
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
-                       answer="", warnings=[])
+                       answer="", warnings=[], tells=0, tell_only_turns=0)
 
     last_ui = ui_context(ax)
     context = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
     next_input: list = [{"role": "user", "content": f"{task}\n\n{context}"}]
     prev = None
     final = ""
+    place = ax.frontmost()   # the app or site being worked in: a step elsewhere starts a new phase
+    read_before = False
 
     for step in range(1, args.max_steps + 1):
         io.checkpoint()
@@ -109,6 +112,8 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
         io.say(f"  [ai {step}] {dt:.1f}s, {len(calls)} call(s)" + (f" — {final}" if final and not calls else ""))
         if not calls:
             return "finished", final, stats
+        if all(c.name == "tell_user" for c in calls):
+            stats["tell_only_turns"] += 1  # the prompt forbids it: it costs a whole extra model call
 
         outputs: list = []
         stop = None          # (outcome, text)
@@ -126,6 +131,15 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 failed = True
                 continue
 
+            if c.name == "tell_user":  # costs no turn: it rides along with the reply's actions
+                text = " ".join(str(a.get("text") or "").split())[:200]
+                if text:
+                    stats["tells"] += 1
+                    io.say(f"    tell ({a.get('kind') or 'milestone'}): {text}")
+                    if hasattr(io, "tell"):
+                        io.tell(text, a.get("kind") if a.get("kind") in TELL_KINDS else "milestone")
+                outputs.append(_out(c.call_id, "ok"))
+                continue
             if c.name == "done":
                 final = a.get("summary", "") or final
                 answer = (a.get("answer") or "").strip() if isinstance(a.get("answer"), str) else ""
@@ -174,7 +188,14 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 target = dict(app=getattr(ax, "cache_app", "") or None, label=ax.label_of(int(a.get("id", -1))))
             if c.name not in QUIET:
                 fx.status(label_for(c.name, a, ax)[:110])
-            n = io.step(progress(c.name, a, label_of)) if shown else None
+            # A new phase (another app or site, the first reading) is what the narrator may say aloud.
+            where = place_of(c.name, a)
+            phase = bool(where and where != place) or (c.name == "read_text" and not read_before)
+            if shown and where:
+                place = where
+            if c.name == "read_text":
+                read_before = True
+            n = io.step(progress(c.name, a, label_of), app=where or place, phase=phase) if shown else None
             a0 = time.time()
             try:
                 ok, out = execute_tool(c.name, a, ax)

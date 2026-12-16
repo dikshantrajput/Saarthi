@@ -11,8 +11,10 @@ tested place:
   never approves a risky step (RemoteIO.try_answer refuses "via": "voice"). A task must stand
   on its own, because the planner has no memory of the conversation (task_problem).
 - what the engine tells the model while a call is live (note_for): task_start, important log
-  lines, approval questions, task_end with the answer. LiveHub publishes them on the event
-  bus as "live_note" events; the live front end adds them to its conversation.
+  lines, approval questions, the narrator's lines while a task runs (milestones, findings, a slow
+  step, the long-task line: narrator.py decides when), task_end with the answer and the findings
+  already said. LiveHub publishes them on the event bus as "live_note" events; the live front
+  end adds them to its conversation.
 - one live call at a time across the Mac and the phone (LiveHub.start ends the other one)
 - minutes and cost per call and per day, and the daily cap (runs/live_usage.jsonl: numbers
   only, never audio or words)
@@ -37,7 +39,6 @@ VOICES = ("marin", "cedar", "coral", "sage", "shimmer", "ballad", "alloy", "ash"
 DEFAULT_VOICE = "marin"  # OpenAI recommends marin and cedar for quality; marin is warm and natural
 DEFAULT_CAP_MINUTES = 30
 SILENCE_HANGUP_SECS = 60    # the front ends hang up after this long with nobody talking and no task
-PROGRESS_AFTER_SECS = 10    # one spoken progress line when a task takes longer than this
 STALE_SECS = 90             # a front end that stopped sending heartbeats has gone away
 TRANSCRIBE_MODEL = "gpt-transcribe"  # the person's words, for the on-screen transcript
 KEY_TTL_SECS = 60           # the phone's client key: long enough to open one call
@@ -92,9 +93,9 @@ How you sound
 Doing things
 - When they ask for something on the Mac, say a two- or three-word acknowledgement ("On it." / "Ho jayega.") and call run_task in the same turn.
 - run_task must be one complete, self-contained instruction. The engine has NO memory of this call. Resolve every "that one", "the second email", "uska reply", "again" from earlier results into exact names, subjects, senders, file names and apps. Example: after a list of emails, "reply to the second one saying I'll be there" becomes run_task("In Mail, reply to the email from Priya Shah with subject 'Dinner on Friday', saying: I'll be there."). If you can't resolve it, ask one short question instead.
-- While a task runs, stay quiet. The engine sends you a note if it takes long: then give one short progress line, once.
+- While a task runs, stay quiet, except when the engine sends a progress note or a finding: say it in a few words, in your own way ("Opening Gmail." / "Found three unread."; a finding in one short sentence), then stop. No filler, no guesses, nothing the note doesn't say. If they start talking or interrupt you, drop that line for good: never go back to it.
 - Never say something is done until a task-ended note says so. If it failed or stopped, say so plainly with the one-line reason, and the fix if there is one.
-- Answers: say at most three short items, then "the rest is on screen". The full answer is already on their screen.
+- Answers: say at most three short items, then "the rest is on screen". The full answer is already on their screen. Never repeat a finding you already said during the task: say only what's new, or "That's all three; the full text is on screen."
 
 While a task runs
 - "How's it going?" / "kya hua?": call status and say one line.
@@ -324,6 +325,8 @@ def note_for(ev: dict, owner: str = "mac") -> dict | None:
         return {"text": "[engine] No answer to the approval in time, so that step was not run.", "respond": False}
     if t == "log" and _IMPORTANT_LOG.match(ev.get("text") or ""):
         return {"text": f"[engine] {ev['text'][:300]}", "respond": False}
+    if t == "say":
+        return _say_note(ev)
     if t == "task_end":
         s = ev.get("summary") or {}
         parts = [f"[engine] Task ended ({s.get('outcome') or 'unknown'}): {ev.get('task', '')}"]
@@ -332,22 +335,37 @@ def note_for(ev: dict, owner: str = "mac") -> dict | None:
         if ev.get("problem"):
             parts.append(f"Problem: {ev['problem']}" + (f" Fix: {ev['fix']}" if ev.get("fix") else ""))
         answer = (s.get("answer") or "").strip()
+        said = ev.get("said_findings") or []
         if answer:
             if len(answer) > MAX_ANSWER_CHARS:
                 answer = answer[:MAX_ANSWER_CHARS] + " …(more on screen)"
-            parts.append("Answer (the full text is on their screen; keep it for follow-ups; say at most three "
-                         f"short items, then 'the rest is on screen'):\n{answer}")
+            parts.append(f"Answer (the full text is on their screen; keep it for follow-ups):\n{answer}")
+            if said:
+                from saarthi.narrator import final_line
+                parts.append("You already said these during the task: " + " | ".join(said) + "\nDon't repeat "
+                             f"them. Say only what's new, in one or two short sentences, e.g. \"{final_line(ev, said)[0]}\"")
+            else:
+                parts.append("Say at most three short items, then 'the rest is on screen'.")
         else:
             parts.append("Tell them the result in one sentence.")
         return {"text": "\n".join(parts), "respond": True}
     return None
 
 
-def progress_note(runner, now: float) -> dict:
-    st = status(runner, now)
-    step = f" Current step: {st['step']}." if st.get("step") else ""
-    return {"text": f"[engine] Still working on it ({st.get('seconds', 0)} s so far).{step} Give one short progress "
-                    "line, then stay quiet.", "respond": True}
+def _say_note(ev: dict) -> dict | None:
+    """The narrator's lines (narrator.py), for the voice model to say in its own words. It has
+    already decided when: the gap, the person talking, the talk level. The acknowledgement and
+    the approval and final lines are the model's own (task_start, confirm and task_end notes)."""
+    kind, text = ev.get("kind"), (ev.get("text") or "").strip()
+    if not text:
+        return None
+    if kind == "finding":
+        return {"text": f"[engine] Part of the answer, found just now: \"{text}\" Say it in one short sentence, "
+                        "then stop. At the end, don't repeat it.", "respond": True}
+    if kind in ("milestone", "slow", "long"):
+        return {"text": f"[engine] Progress, for right now: \"{text}\" Say it in a few words, in your own way, "
+                        "then stop. If you get interrupted, drop it.", "respond": True}
+    return None
 
 
 # ---- one live call at a time, minutes and cost ----------------------------------------------------- #
@@ -406,7 +424,7 @@ class LiveHub:
             now = self.clock()
             self.call = {"id": secrets.token_hex(6), "owner": owner, "started": now, "beat": now,
                          "model": self.model, "voice": self.voice, "cost": 0.0, "responses": 0,
-                         "nudged_task": None, "cap_said": None}
+                         "cap_said": None}
             call = self.call
             self.bus.publish("live", on=True, call=call["id"], owner=owner, model=call["model"], voice=call["voice"])
             if self._watch and (self._thread is None or not self._thread.is_alive()):
@@ -485,7 +503,7 @@ class LiveHub:
                          minutes=round(secs / 60, 2), cost=round(c["cost"], 4), **extra)
         return {"minutes": round(secs / 60, 2), "cost": round(c["cost"], 4)}
 
-    # ---- engine events -> notes for the model; progress; cap; a front end that went away ---- #
+    # ---- engine events -> notes for the model; cap; a front end that went away ---- #
 
     def tick(self, events: list[dict] = ()) -> None:
         """One pass of the watcher: notes for new engine events, then the time-based checks."""
@@ -500,11 +518,6 @@ class LiveHub:
                 if n:
                     self.bus.publish("live_note", call=c["id"], **n)
             now = self.clock()
-            r = self.runner
-            if (r.running and r.started_at and now - r.started_at > PROGRESS_AFTER_SECS
-                    and c["nudged_task"] != r.started_at and not r.open_confirm() and not r.stopping):
-                c["nudged_task"] = r.started_at
-                self.bus.publish("live_note", call=c["id"], **progress_note(r, now))
             if c["cap_said"] is not None and now - c["cap_said"] > 30:
                 self._end_locked("cap")  # the front end didn't hang up after its goodbye
                 return

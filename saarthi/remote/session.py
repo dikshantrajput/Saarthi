@@ -4,6 +4,7 @@ wait for a tap on the phone, and a Stop that takes effect at the next step."""
 from __future__ import annotations
 
 import itertools
+import sys
 import threading
 import time
 from collections import deque
@@ -18,13 +19,24 @@ class EventBus:
         self._events: deque[dict] = deque(maxlen=keep)
         self._ids = itertools.count(1)
         self._cond = threading.Condition()
+        self._listeners: list = []
+
+    def listen(self, fn) -> None:
+        """fn(event) runs for every event, in the thread that published it, after it is stored.
+        It may publish (the narrator does); an exception in it never reaches the publisher."""
+        self._listeners.append(fn)
 
     def publish(self, type: str, **data) -> dict:
         with self._cond:
             ev = {"id": next(self._ids), "type": type, "ts": round(time.time(), 3), **data}
             self._events.append(ev)
             self._cond.notify_all()
-            return ev
+        for fn in self._listeners:
+            try:
+                fn(ev)
+            except Exception as e:  # a listener must never break a task
+                print(f"event listener failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return ev
 
     def since(self, last_id: int, timeout: float = 15.0) -> list[dict]:
         """Events newer than last_id; waits up to timeout for one to arrive."""
@@ -74,14 +86,20 @@ class RemoteIO:
             print(text)
         self.bus.publish("log", text=text)
 
-    def step(self, text: str, state: str = "run", n: int | None = None) -> int:
-        """A step for the timeline: {"type": "step", "n", "text", "state"} (see ConsoleIO.step)."""
+    def step(self, text: str, state: str = "run", n: int | None = None, **meta) -> int:
+        """A step for the timeline: {"type": "step", "n", "text", "state"} (see ConsoleIO.step).
+        meta: "app" (where it happens) and "phase" (it starts a new phase), for the narrator."""
         if n is None:
             n = next(self._step_ids)
         if text:
             self.last_step = text
-        self.bus.publish("step", n=n, text=text, state=state)
+        self.bus.publish("step", n=n, text=text, state=state, **{k: v for k, v in meta.items() if v})
         return n
+
+    def tell(self, text: str, kind: str = "milestone") -> None:
+        """A line for the person while the task runs (the planner's tell_user): shown at once,
+        and said aloud when the narrator decides it's worth it."""
+        self.bus.publish("tell", kind=kind, text=text)
 
     def checkpoint(self) -> None:
         if self.stop_event.is_set():
@@ -166,7 +184,7 @@ class Runner:
     (enqueue): it starts when the running one ends. Stop drops it."""
 
     def __init__(self, bus: EventBus, make_args, run_task, io_factory, keep_awake=None,
-                 max_per_hour: int = 30):
+                 max_per_hour: int = 30, narrate: bool = True):
         self.bus = bus
         self.make_args = make_args      # (task, opts) -> argparse.Namespace
         self.run_task = run_task        # pipeline.run_task
@@ -176,11 +194,14 @@ class Runner:
         self.io: RemoteIO | None = None
         self.task: str | None = None
         self.started_at: float | None = None
+        self.via = "typed"   # where the running task came from: typed | voice | live | phone | phone-voice
         self.queued: tuple[str, dict] | None = None   # (task, opts): runs when the current one ends
         self._finishing = False  # the task thread is past its end: a task queued now must start itself
         self._thread: threading.Thread | None = None
         self._started: deque[float] = deque()
         self._lock = threading.Lock()
+        from saarthi.narrator import Narrator
+        self.narrator = Narrator(bus) if narrate else None   # what gets said while a task runs
 
     @property
     def running(self) -> bool:
@@ -247,13 +268,15 @@ class Runner:
             self.io = self.io_factory(bool(opts.get("auto")))
             self.task = task
             self.started_at = now
+            self.via = str(opts.get("via") or "typed")
             self._finishing = False
             self._thread = threading.Thread(target=self._run, args=(task, opts, self.io), daemon=True)
             self._thread.start()
         return None
 
     def _run(self, task: str, opts: dict, io: RemoteIO) -> None:
-        self.bus.publish("task_start", task=task, auto=io.auto, dry_run=bool(opts.get("dry_run")))
+        via = str(opts.get("via") or "typed")
+        self.bus.publish("task_start", task=task, auto=io.auto, dry_run=bool(opts.get("dry_run")), via=via)
         summary: dict = {}
         try:
             args = self.make_args(task, opts)
@@ -277,9 +300,10 @@ class Runner:
                     "screenshots")
             from saarthi.errors import explain
             problem, fix = explain(summary.get("outcome") or "", summary.get("final_text") or "")
+            said = self.narrator.said_findings() if self.narrator else []
             self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
                              spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""),
-                             problem=problem, fix=fix)
+                             problem=problem, fix=fix, via=via, said_findings=said)
             with self._lock:
                 self.task = None
                 self._finishing = True
@@ -292,6 +316,8 @@ class Runner:
         self.clear_queue()
         if self.io is None or not self.running:
             return False
+        if self.narrator:
+            self.narrator.clear()
         self.io.stop()
         self.bus.publish("log", text="Stop requested: stopping before the next step.")
         return True
