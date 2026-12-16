@@ -18,6 +18,26 @@ Commands (app -> stdin):
   {"cmd": "status"}                                   permissions, key, running task, remote
   {"cmd": "quit"}
 
+Live voice (saarthi/live.py). The app owns the microphone and the Realtime connection; the voice
+model's tool calls come here as the commands above, each with a "ref" (the tool call's id). A
+command with a "ref" is answered by {"type": "ack", "ref", "result": {...}}, which the app hands
+back to the model as the tool's output:
+  run_task(task, when)        {"cmd": "run", "via": "live", "task", "when": "now" | "next", "ref", ...}
+                              refused unless the task stands on its own (live.task_problem); while a
+                              task runs: "busy" (ask the person), or queued with when "next"
+  stop_task()                 {"cmd": "stop", "ref"}
+  answer_approval(id, ...)    {"cmd": "answer", "pending", "approved", "reason", "via": "voice", "ref"}
+                              a risky step is refused: it needs a click
+  status()                    {"cmd": "status", "ref"}    -> live.status: task, seconds, step, approval
+  {"cmd": "live", "on": true, "model", "voice", "cap_minutes", "keywords", "ref"}   start a call (ends
+        one on the phone); the ack has "call" and "session" (instructions, tools: send as session.update)
+  {"cmd": "live", "on": false, "call", "reason"}     the call ended
+  {"cmd": "live_usage", "call", "usage" | "transcription" | neither (heartbeat), "ref"}   cost so far
+  {"cmd": "live_settings", "model", "voice", "cap_minutes", "keywords"}   also used by the phone
+  {"cmd": "voice_preview", "voice", "ref"}           ack has "wav" (base64) to play: the voice picker
+While a call is live the bus also carries "live" (a call started or ended, on either device) and
+"live_note" events (what the engine tells the voice model: live.note_for).
+
 Events (stdout -> app): every EventBus event (log, step, confirm, verdict, answered, task_start,
 task_end), plus the bridge's own: ready, status, error, remote, pong, heard. Each has a "type".
 A step is one action in plain words for the timeline: {"n", "text", "state"}, state run, then ok or
@@ -44,7 +64,7 @@ import sys
 import threading
 from pathlib import Path
 
-from saarthi import __version__
+from saarthi import __version__, live
 from saarthi.remote.session import EventBus, RemoteIO, Runner
 
 PROTOCOL = 1
@@ -112,6 +132,8 @@ class Bridge:
         self._pump = threading.Thread(target=self._pump_events, daemon=True)
         self.transcribe = transcribe  # (bytes, filename, seconds) -> voice.Transcript; None = OpenAI
         self._voice_lock = threading.Lock()
+        self.live = live.LiveHub(self.bus, self.runner, self.runs_dir)
+        self.preview = None  # (voice) -> WAV bytes; None = OpenAI text-to-speech
 
     # ---- output ----------------------------------------------------------- #
 
@@ -147,24 +169,38 @@ class Bridge:
             return {"on": False}
         return {"on": True, "public": self.remote.public, "lan": self.remote.lan}
 
+    def ack(self, msg: dict, result: dict) -> None:
+        """The answer to a command that came with a "ref" (a live tool call)."""
+        if "ref" in msg:
+            self.emit("ack", ref=str(msg["ref"]), result=result)
+
     def handle(self, msg: dict) -> bool:
         """Runs one command. Returns False when the bridge should exit."""
         cmd = msg.get("cmd")
         if cmd == "run":
             opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort")}
+            if msg.get("via") == "live":
+                self.ack(msg, live.run_task(self.runner, str(msg.get("task") or ""), opts, str(msg.get("when") or "now")))
+                return True
             err = self.runner.start(str(msg.get("task") or ""), opts)
             if err:
                 self.emit("error", where="run", text=err)
+            self.ack(msg, {"ok": err is None, **({"error": err} if err else {})})
         elif cmd == "answer":
-            payload = {k: v for k, v in msg.items() if k not in ("cmd", "pending")}
+            payload = {k: v for k, v in msg.items() if k not in ("cmd", "pending", "ref")}
             err = self.runner.try_answer(str(msg.get("pending") or ""), payload)
-            if err:
+            if "ref" in msg:  # a live tool call: the model hears why, the log doesn't need it
+                owner = self.live.call["owner"] if self.live.call else "mac"
+                self.ack(msg, live.answer_result(err, bool(msg.get("approved")), owner))
+            elif err:
                 self.emit("error", where="answer", text=err)
         elif cmd == "voice":
             # A transcription takes a second or two: never block Stop behind it.
             threading.Thread(target=self.voice, args=(msg,), daemon=True).start()
         elif cmd == "stop":
-            if not self.runner.stop():
+            if "ref" in msg:
+                self.ack(msg, live.stop_task(self.runner))
+            elif not self.runner.stop():
                 self.emit("error", where="stop", text="No task is running.")
         elif cmd == "remote":
             self.set_remote(bool(msg.get("on")), msg.get("mode") or "tailscale", msg.get("allow_users") or [])
@@ -174,7 +210,18 @@ class Bridge:
             else:
                 self.emit("error", where="remote", text="The phone remote is off.")
         elif cmd == "status":
-            self.emit("status", **self.status())
+            if "ref" in msg:
+                self.ack(msg, live.status(self.runner))
+            else:
+                self.emit("status", **self.status())
+        elif cmd == "live":
+            self.live_cmd(msg)
+        elif cmd == "live_settings":
+            self.configure_live(msg)
+        elif cmd == "live_usage":
+            self.ack(msg, self.live.usage(str(msg.get("call") or ""), msg.get("usage"), msg.get("transcription")))
+        elif cmd == "voice_preview":
+            threading.Thread(target=self.voice_preview, args=(msg,), daemon=True).start()
         elif cmd == "ping":
             self.emit("pong")
         elif cmd == "quit":
@@ -182,6 +229,28 @@ class Bridge:
         else:
             self.emit("error", where="command", text=f"unknown command {cmd!r}")
         return True
+
+    def configure_live(self, msg: dict) -> None:
+        cap = msg.get("cap_minutes")
+        words = msg.get("keywords")
+        self.live.configure(msg.get("model"), msg.get("voice"), float(cap) if cap else None,
+                            [str(w) for w in words] if isinstance(words, list) else None)
+
+    def live_cmd(self, msg: dict) -> None:
+        if msg.get("on"):
+            self.configure_live(msg)
+            self.ack(msg, self.live.start("mac"))
+        else:
+            self.ack(msg, self.live.end(msg.get("call"), str(msg.get("reason") or "hangup")))
+
+    def voice_preview(self, msg: dict) -> None:
+        import base64
+        try:
+            wav = (self.preview or live.preview_voice)(str(msg.get("voice") or live.DEFAULT_VOICE))
+            self.ack(msg, {"ok": True, "wav": base64.b64encode(wav).decode()})
+        except Exception as e:
+            from saarthi.errors import friendly
+            self.ack(msg, {"ok": False, "error": friendly(e)})
 
     def voice(self, msg: dict) -> None:
         from saarthi import voice
@@ -223,7 +292,7 @@ class Bridge:
                 self.remote = server.Remote(
                     self.runner, self.bus, server.Auth(), self.runs_dir, bind_host=bind_host, port=port, ts=ts,
                     ts_name=name, allow_users=set(allow_users), live_view=True, default_auto=False,
-                    lan=mode == "lan")
+                    lan=mode == "lan", live_hub=self.live)
             except server.RemoteError as e:
                 self.emit("remote", on=False, error=str(e))
                 return
@@ -263,6 +332,8 @@ class Bridge:
             self.close()
 
     def close(self) -> None:
+        if self.live.call is not None:
+            self.live.end(reason="quit")
         self.runner.stop()
         t = self.runner._thread
         if t is not None:

@@ -11,6 +11,11 @@ Defenses:
 - Voice (`POST /api/voice`): the same checks as every POST, a size cap, a recordings-per-hour
   limit; the Mac transcribes, so the API key never leaves it. A spoken "yes" never approves a
   risky step (session.RemoteIO.try_answer).
+- Live voice (`POST /api/live/start`): the same checks, plus a calls-per-hour limit. The Mac
+  mints a client key that lives KEY_TTL_SECS and is good only for a Realtime call with Saarthi's
+  own instructions and tools (saarthi/live.py); the real API key never leaves the Mac. The phone
+  talks to OpenAI over WebRTC and sends the model's tool calls back here: /api/task ("via":
+  "live"), /api/stop, /api/answer ("via": "voice", so risky steps are refused) and /api/state.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from saarthi import __version__
+from saarthi import __version__, live
 from saarthi.remote import system
 from saarthi.remote.auth import COOKIE, SESSION_IDLE_TTL, Auth
 from saarthi.remote.session import EventBus, RemoteIO, Runner
@@ -45,9 +50,11 @@ STATIC_FILES = {
 MAX_BODY = 16 * 1024
 MAX_AUDIO = 3 * 1024 * 1024   # a recording: ~60 s of the phone's AAC or Opus is well under this
 VOICE_PER_HOUR = 120          # transcriptions cost money: cap them like tasks
+LIVE_PER_HOUR = 20            # live calls started from the phone (each mints a client key)
 LAN_SESSION_TTL = 12 * 3600  # phones paired over plain-HTTP LAN mode are logged out after 12 hours
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; connect-src 'self'; "
+    # api.openai.com: live voice (WebRTC set-up with a short-lived key the Mac minted)
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://api.openai.com; "
                                "style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -59,8 +66,12 @@ class App:
     """Everything the request handler needs, in one place."""
 
     def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, allow_users: set[str],
-                 live_view: bool, default_auto: bool, lan: bool = False, transcribe=None):
+                 live_view: bool, default_auto: bool, lan: bool = False, transcribe=None, live_hub=None,
+                 mint=None):
         self.runner, self.bus, self.auth = runner, bus, auth
+        self.live = live_hub or live.LiveHub(bus, runner, runs_dir)
+        self.mint = mint  # (session) -> {"value", "expires_at"}; None = OpenAI
+        self._live_times: deque[float] = deque()
         self.transcribe = transcribe  # (bytes, filename, seconds) -> voice.Transcript; None = OpenAI
         self._voice_times: deque[float] = deque()
         self._voice_lock = threading.Lock()
@@ -79,13 +90,19 @@ class App:
                 f.write(json.dumps(rec) + "\n")
 
     def voice_allowed(self) -> bool:
+        return self._allowed(self._voice_times, VOICE_PER_HOUR)
+
+    def live_allowed(self) -> bool:
+        return self._allowed(self._live_times, LIVE_PER_HOUR)
+
+    def _allowed(self, times: deque, per_hour: int) -> bool:
         with self._voice_lock:
             now = time.time()
-            while self._voice_times and now - self._voice_times[0] > 3600:
-                self._voice_times.popleft()
-            if len(self._voice_times) >= VOICE_PER_HOUR:
+            while times and now - times[0] > 3600:
+                times.popleft()
+            if len(times) >= per_hour:
                 return False
-            self._voice_times.append(now)
+            times.append(now)
             return True
 
     def screenshot(self) -> bytes:
@@ -239,7 +256,11 @@ class Handler(BaseHTTPRequestHandler):
         return {"version": __version__, "running": r.running, "task": r.task, "last_id": self.app.bus.last_id,
                 "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
                 "default_auto": self.app.default_auto,
-                "voice": self.app.transcribe is not None or bool(os.environ.get("OPENAI_API_KEY"))}
+                "voice": self.app.transcribe is not None or bool(os.environ.get("OPENAI_API_KEY")),
+                "live": {"available": self.app.mint is not None or bool(os.environ.get("OPENAI_API_KEY")),
+                         "call": self.app.live.call["id"] if self.app.live.call else None,
+                         "owner": self.app.live.call["owner"].split(":")[0] if self.app.live.call else None,
+                         "status": live.status(r), **self.app.live.totals()}}
 
     def _events(self, since: int) -> None:
         """Server-sent events: the phone's EventSource reconnects by itself with Last-Event-ID."""
@@ -287,7 +308,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         who = {**self._who(), "device": session["id"]}
 
-        if path == "/api/task":
+        if path.startswith("/api/live/"):
+            return self._live(path, body, session, who)
+        if path == "/api/task" and body.get("via") == "live":
+            task = str(body.get("task", ""))
+            opts = {"auto": bool(body.get("auto")), "dry_run": False}
+            res = live.run_task(self.app.runner, task, opts, str(body.get("when") or "now"))
+            self.app.audit("task", task=task[:300], via="live", ok=res["ok"], error=res.get("error"), **who)
+            self._json(200, res)  # the model hears the result, refusals included
+        elif path == "/api/task":
             task = str(body.get("task", ""))
             opts = {"auto": bool(body.get("auto")), "dry_run": bool(body.get("dry_run"))}
             err = self.app.runner.start(task, opts)
@@ -299,11 +328,14 @@ class Handler(BaseHTTPRequestHandler):
             payload = {k: body[k] for k in ("approved", "reason", "verdict", "via") if k in body}
             err = self.app.runner.try_answer(pending, payload)
             self.app.audit("answer", pending=pending, **payload, ok=err is None, **who)
-            self._json(200 if err is None else 410, {"ok": True} if err is None else {"error": err})
+            if body.get("live"):  # the voice model's answer_approval: it hears why a risky one was refused
+                self._json(200, live.answer_result(err, bool(body.get("approved")), "phone"))
+            else:
+                self._json(200 if err is None else 410, {"ok": True} if err is None else {"error": err})
         elif path == "/api/stop":
-            ok = self.app.runner.stop()
-            self.app.audit("stop", ok=ok, **who)
-            self._json(200, {"ok": ok})
+            res = live.stop_task(self.app.runner)
+            self.app.audit("stop", ok=res["ok"], via=body.get("via"), **who)
+            self._json(200, res if body.get("via") == "live" else {"ok": res["ok"]})
         elif path == "/api/logout":
             self.app.auth.revoke(self._token())
             self.app.audit("logout", **who)
@@ -311,6 +343,46 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
+
+    def _live(self, path: str, body: dict, session: dict, who: dict) -> None:
+        """Live voice from the phone: start (mint a client key), usage (cost so far, cap), end."""
+        hub = self.app.live
+        if path == "/api/live/start":
+            if self.app.mint is None and not os.environ.get("OPENAI_API_KEY"):
+                self._json(503, {"error": "Live voice needs an OpenAI API key on the Mac (Saarthi Settings)."})
+                return
+            if not self.app.live_allowed():
+                self._json(429, {"error": f"limit of {LIVE_PER_HOUR} live calls per hour reached"})
+                return
+            res = hub.start(f"phone:{session['id']}")
+            if not res["ok"]:
+                self.app.audit("live", ok=False, error=res.get("error"), **who)
+                self._json(429 if res.get("cap_reached") else 409, res)
+                return
+            try:
+                key = (self.app.mint or live.mint_client_secret)(res["session"])
+            except Exception as e:
+                from saarthi.errors import friendly
+                hub.end(res["call"], "error")
+                self.app.audit("live", ok=False, error=friendly(e)[:200], **who)
+                self._json(502, {"error": friendly(e)})
+                return
+            self.app.audit("live", ok=True, call=res["call"], model=res["model"], **who)
+            self._json(200, {"ok": True, "call": res["call"], "model": res["model"], "voice": res["voice"],
+                             "client_secret": key["value"], "expires_at": key["expires_at"],
+                             "cap_minutes": res["cap_minutes"], "silence_secs": live.SILENCE_HANGUP_SECS,
+                             **hub.totals()})
+        elif path == "/api/live/usage":
+            usage = body.get("usage") if isinstance(body.get("usage"), dict) else None
+            tr = body.get("transcription") if isinstance(body.get("transcription"), dict) else None
+            self._json(200, hub.usage(str(body.get("call", "")), usage, tr))
+        elif path == "/api/live/end":
+            res = hub.end(str(body.get("call", "")), str(body.get("reason") or "hangup")[:20])
+            if res["ok"]:
+                self.app.audit("live_end", call=body.get("call"), reason=body.get("reason"), **res, **who)
+            self._json(200, res)
+        else:
+            self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
     def _voice_body(self) -> tuple[bytes, str, float | None] | None:
         """(audio, filename, seconds) of an upload, or None after sending the error."""
@@ -442,9 +514,9 @@ class Remote:
 
     def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, *, bind_host: str, port: int,
                  ts: str | None, ts_name: str | None, allow_users: set[str], live_view: bool,
-                 default_auto: bool, lan: bool):
+                 default_auto: bool, lan: bool, live_hub=None):
         self.auth, self.ts, self.lan = auth, ts, lan
-        app = App(runner, bus, auth, runs_dir, allow_users, live_view, default_auto, lan=lan)
+        app = App(runner, bus, auth, runs_dir, allow_users, live_view, default_auto, lan=lan, live_hub=live_hub)
         try:
             self.srv = make_server(app, bind_host, port)
         except OSError as e:
@@ -508,7 +580,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         remote = Remote(runner, bus, auth, runs_dir, bind_host=bind_host, port=args.port, ts=ts, ts_name=name,
                         allow_users=set(args.allow_user), live_view=not args.no_live_view,
-                        default_auto=args.auto, lan=args.lan)
+                        default_auto=args.auto, lan=args.lan, live_hub=live.hub_from_env(bus, runner, runs_dir))
     except RemoteError as e:
         sys.exit(str(e))
 

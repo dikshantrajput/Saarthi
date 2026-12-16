@@ -65,6 +65,7 @@ class RemoteIO:
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
         self._step_ids = itertools.count(1)
+        self.last_step = ""  # the step in progress, in plain words (for "how's it going?")
 
     # ---- the ConsoleIO interface ----------------------------------------- #
 
@@ -77,6 +78,8 @@ class RemoteIO:
         """A step for the timeline: {"type": "step", "n", "text", "state"} (see ConsoleIO.step)."""
         if n is None:
             n = next(self._step_ids)
+        if text:
+            self.last_step = text
         self.bus.publish("step", n=n, text=text, state=state)
         return n
 
@@ -159,7 +162,8 @@ class RemoteIO:
 
 
 class Runner:
-    """Runs one task at a time in a background thread."""
+    """Runs one task at a time in a background thread. One more can wait its turn
+    (enqueue): it starts when the running one ends. Stop drops it."""
 
     def __init__(self, bus: EventBus, make_args, run_task, io_factory, keep_awake=None,
                  max_per_hour: int = 30):
@@ -171,6 +175,9 @@ class Runner:
         self.max_per_hour = max_per_hour
         self.io: RemoteIO | None = None
         self.task: str | None = None
+        self.started_at: float | None = None
+        self.queued: tuple[str, dict] | None = None   # (task, opts): runs when the current one ends
+        self._finishing = False  # the task thread is past its end: a task queued now must start itself
         self._thread: threading.Thread | None = None
         self._started: deque[float] = deque()
         self._lock = threading.Lock()
@@ -178,6 +185,48 @@ class Runner:
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def stopping(self) -> bool:
+        """Stop was asked for and the task hasn't reached its next step yet."""
+        return self.running and self.io is not None and self.io.stop_event.is_set()
+
+    def enqueue(self, task: str, opts: dict) -> str | None:
+        """Keep one task to run after the current one. Returns an error, or None. With nothing
+        running it simply starts."""
+        task = (task or "").strip()
+        if not task:
+            return "empty task"
+        if len(task) > 2000:
+            return "task is too long (2000 characters max)"
+        with self._lock:
+            if self.running:
+                if self.queued is not None:
+                    return f"one task is already waiting: {self.queued[0]!r}"
+                self.queued = (task, dict(opts))
+                self.bus.publish("queued", task=task)
+                if self._finishing and self._thread is not None:
+                    threading.Thread(target=self._start_queued, args=(self._thread,), daemon=True).start()
+                return None
+        return self.start(task, opts)
+
+    def clear_queue(self) -> bool:
+        with self._lock:
+            had, self.queued = self.queued is not None, None
+        if had:
+            self.bus.publish("queued", task=None)
+        return had
+
+    def _start_queued(self, previous: threading.Thread) -> None:
+        previous.join()
+        with self._lock:
+            nxt, self.queued = self.queued, None
+        if nxt is None:
+            return
+        self.bus.publish("queued", task=None)
+        err = self.start(*nxt)
+        if err:
+            self.bus.publish("log", text=f"The waiting task didn't start: {err}")
 
     def start(self, task: str, opts: dict) -> str | None:
         """Returns an error message, or None when the task started."""
@@ -197,6 +246,8 @@ class Runner:
             self._started.append(now)
             self.io = self.io_factory(bool(opts.get("auto")))
             self.task = task
+            self.started_at = now
+            self._finishing = False
             self._thread = threading.Thread(target=self._run, args=(task, opts, self.io), daemon=True)
             self._thread.start()
         return None
@@ -229,9 +280,16 @@ class Runner:
             self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
                              spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""),
                              problem=problem, fix=fix)
-            self.task = None
+            with self._lock:
+                self.task = None
+                self._finishing = True
+                spawn = self.queued is not None
+            if spawn:
+                threading.Thread(target=self._start_queued, args=(threading.current_thread(),), daemon=True).start()
 
     def stop(self) -> bool:
+        """Stops the running task before its next step, and drops a waiting one."""
+        self.clear_queue()
         if self.io is None or not self.running:
             return False
         self.io.stop()
