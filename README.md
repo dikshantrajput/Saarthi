@@ -82,6 +82,26 @@ and Hinglish all work, and names you list in Settings stay spelled exactly.
   (and at the bottom of the phone page). In an Indian English voice when there is one; there's a mute
   toggle.
 
+**While a task runs** Saarthi talks a little, so a long task feels short. Setting: *Talk while
+working* (Settings → Voice, and on the phone page):
+- **At once:** a chime, plus "On it" when you asked by voice (typed: chime only).
+- **Milestones, not steps:** "Opening Gmail", "Found 3 unread", at most one every 10 seconds, none
+  in the first 6 seconds (a short task gets the chime and the result only).
+- **Findings as they come:** "First one's from Amagi, about a postal ballot", while it opens the
+  second email. They also fill the result card as they arrive.
+- **Waits:** "Gmail's taking a moment to load" when a step runs over 6 seconds, and once, at 30
+  seconds, "This one's taking a bit; I'll tell you when it's done".
+- **The end:** only what it hasn't said yet ("That's all three; the full text is on screen"). A
+  notification too, if you've moved to another app.
+- **Silent** (shown, not said) while you talk, and while another app is using the mic (a Meet or
+  Zoom call). A new task, Stop or Esc drops anything waiting.
+- **Chatty:** a milestone about every 6 seconds. **Quiet:** only approvals, errors and the result.
+
+One narrator in the engine (`saarthi/narrator.py`) decides all of this; the Mac app, the phone page
+and live voice only say or show its lines. The planner states milestones and findings with a
+`tell_user` tool sent in the same reply as its actions, so it adds no model calls, only a few output
+tokens. `python scripts/narration_check.py` walks the scenarios with no API calls.
+
 Speech to text is OpenAI `gpt-transcribe` on the Mac: **$0.0045 a minute of speech** (about 27 cents an
 hour; a 3-second command costs $0.0002). The phone uploads its recording to the Mac, so the API key
 never leaves it. The Mac app can use Apple's on-device recognizer instead: free and private, but one
@@ -235,6 +255,7 @@ saarthi/
   intents.py        approval questions in plain words ("Send the email to Rahul?")
   voice.py          speech to text, the yes/no/stop words, what gets spoken
   live.py           live voice: the Realtime session, tool calls, engine notes, one call, cost and cap
+  narrator.py       what's said while a task runs: acknowledgement, milestones, findings, final line
   keyboard.py       key names, typing, Accessibility permission check
   screen.py         capture and coordinate mapping
   console.py        terminal I/O (swap it out for a remote front end)
@@ -249,7 +270,7 @@ saarthi/
     system.py       keep-awake, Tailscale, ntfy alerts, screenshots
     static/         the phone page (plain HTML/CSS/JS, no build step)
 macapp/             the menu-bar app (SwiftUI, Swift package; built by scripts/build_app.sh)
-scripts/            build_app.sh: .app + .dmg with bundled Python, signing; voice_check.py: real-audio transcription check; live_check.py: live-voice scenarios against the real Realtime API
+scripts/            build_app.sh: .app + .dmg with bundled Python, signing; voice_check.py: real-audio transcription check; live_check.py: live-voice scenarios against the real Realtime API; narration_check.py: what's said during tasks (no API)
 docs/               mac-app.md (menu-bar app), remote.md (phone control), troubleshooting.md (every error)
 tests/              unit tests; no API calls, nothing touches the Mac (remote tests use a local server)
 ```

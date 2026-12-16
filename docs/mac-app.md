@@ -132,7 +132,7 @@ first time a task uses them. Click **Allow**.
   was in front. A small strip at the top right shows progress and has a **Stop** button. That strip
   never takes keyboard focus, so it can't catch the agent's keystrokes.
 - **Steps:** while a task runs, the popover (and the floating strip) shows its steps in plain words,
-  "Searching Gmail for is:unread", "Reading the first email", with a spinner on the current one and
+  "Opening your unread emails in Gmail", "Reading the first email", with a spinner on the current one and
   ✓ or ✗ when it ends. "Thinking…" means a model call is deciding the next step. The exact tool calls,
   `[ai N]` timings and engine messages are under **Details**.
 - **When a task ends**, the result comes to you:
@@ -151,7 +151,8 @@ first time a task uses them. Click **Allow**.
   - **An error** says what went wrong in plain words, with one thing to try.
   - A receipt at the bottom: the route (rules, saved recipe, planner, screen), the time, model calls,
     and "no screenshots" when none were taken.
-- **Notification:** after a task that took over 10 seconds, a macOS notification shows the result (and
+- **Notification:** after a task that took over 10 seconds, if the popover is closed or another app
+  is in front, a macOS notification shows the result (and
   the first line of the answer), so it waits in Notification Center if you'd switched away. Click it to open the popover on the result card. macOS asks once
   whether Saarthi may notify; System Settings → Notifications → Saarthi changes it. Not shown for a
   task you stopped. Needs the built app (`swift build` binaries can't post notifications).
@@ -202,6 +203,21 @@ first time a task uses them. Click **Allow**.
 - **Approval cards** lead with a plain question, "Send the email to Rahul with report.pdf attached?".
   The exact call is under **Exact step**. The planner writes that sentence for shell, AppleScript,
   click, menu and key steps (a short `intent` field, about 10 tokens). Other steps use templates.
+- **While a task runs** (Settings → Voice → **Talk while working**):
+
+  | | What it says |
+  |---|---|
+  | **Normal** (default) | "On it" for a spoken task (typed: a chime); a milestone at most every 10 s, none in the first 6 s ("Opening Gmail", "Found 3 unread"); findings as they're found ("First one's from Amagi, about a postal ballot"); "Gmail's taking a moment to load" once when a step runs over 6 s; at 30 s, once, "This one's taking a bit; I'll tell you when it's done" |
+  | **Chatty** | the same, with a milestone about every 6 s |
+  | **Quiet** | approvals, errors and the result only |
+
+  At the end it says only what's new: "That's all three; the full text is on screen". It says
+  nothing while you talk (push to talk, or a live call), and nothing at all while another app is
+  using the microphone (a Meet or Zoom call): the pill, the strip and the popover still show every
+  line. Milestones appear in the steps (💬), findings fill a **So far** card that becomes the
+  answer. Esc, Stop or a new task drop whatever was waiting. A task asked on the phone is spoken on
+  the phone; one asked here, here. The setting is shared with the phone page. Focus mode isn't
+  checked: macOS only tells apps about Focus with an entitlement a self-signed build can't have.
 - **Spoken replies** (Settings → Voice → Speak):
   - **When it matters** (default):
     - approval questions and errors that stop a task, always
@@ -212,7 +228,8 @@ first time a task uses them. Click **Allow**.
   - **After every task**: the result of every task too.
   - **Never**.
 
-  Never the log or the steps, and nothing for a task you stopped. Speech stops when a new task
+  The result itself comes from the same narrator. Never the log or the steps, and nothing for a task
+  you stopped. Speech stops when a new task
   starts, when you press Stop, and when you start talking. The 🔈 button at the top of the popover
   mutes it. It uses the Indian English voice (Rishi) and
   Hindi (Lekha) for Devanagari text. Better voices: System Settings → Accessibility → Spoken Content
@@ -268,8 +285,9 @@ A conversation with Saarthi: talk, interrupt it, ask follow-ups, while the engin
 
 **How a conversation goes**
 - *"Saarthi, find the GST invoice from last month and email it to Rahul."* It says "On it." within
-  about a second, stays quiet while the task runs (one short progress line if it takes more than about
-  10 seconds), then says the result in one sentence. It never says "done" before the engine does, and
+  about a second, then, while the task runs, the narrator's milestones and findings in its own words
+  ("Opening Gmail." … "First one's from Amagi, about a postal ballot."), then the result in one
+  sentence, without repeating what it already said. It never says "done" before the engine does, and
   says plainly when something failed.
 - **Follow-ups:** "read the second email again", "reply to that one saying I'll be there". The voice
   model resolves "that one" from earlier results and sends the engine a complete task ("In Mail, reply to
