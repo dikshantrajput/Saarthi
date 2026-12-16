@@ -389,17 +389,13 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
 
     // MARK: speaking
 
-    /// Whether the popover is open (set by the app delegate): closed means the person looked away.
-    var popoverShown: () -> Bool = { false }
-
     private func speakImportant(_ text: String) {
         if SpeechPolicy.important(mode: settings.speakMode) { speak(text) }
     }
 
-    /// A task ended: say the answer, an error, or (after a long task, or when nobody is looking at
-    /// the popover) the summary. See SpeechPolicy.
+    /// A task ended: say the answer or reply, an error, or (after a long task) the summary. See SpeechPolicy.
     func taskEnded(_ r: TaskResult) {
-        if let text = SpeechPolicy.atTaskEnd(r, mode: settings.speakMode, popoverShown: popoverShown()) { speak(text) }
+        if let text = SpeechPolicy.atTaskEnd(r, mode: settings.speakMode) { speak(text) }
     }
 
     /// Says a short text. `asked`: the person pressed a Speak button, which works even when

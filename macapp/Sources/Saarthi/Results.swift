@@ -24,6 +24,7 @@ struct TaskResult: Identifiable, Equatable {
     var route = ""
     var wallSecs: Double?
     var modelCalls: Int?
+    var actions: Int?
     var screenshots: Int?
     var dryRun = false
 
@@ -42,6 +43,7 @@ struct TaskResult: Identifiable, Equatable {
         route = s["route"] as? String ?? ""
         wallSecs = (s["wall_secs"] as? NSNumber)?.doubleValue
         modelCalls = (s["model_calls"] as? NSNumber)?.intValue
+        actions = (s["actions"] as? NSNumber)?.intValue
         screenshots = (s["screenshots"] as? NSNumber)?.intValue
         self.dryRun = dryRun || outcome == "dry-run"
     }
@@ -51,6 +53,8 @@ struct TaskResult: Identifiable, Equatable {
     var stopped: Bool { outcome == "stopped" || outcome == "aborted" || outcome == "rejected" }
     var failed: Bool { !finished && !stopped }
     var hasAnswer: Bool { !answer.isEmpty }
+    /// Something to read rather than an effect to look at: an answer, or a reply with no actions ("hey").
+    var isReply: Bool { finished && (hasAnswer || (actions == 0 && (modelCalls ?? 0) > 0)) }
 
     /// The card's headline.
     var title: String {
@@ -81,23 +85,35 @@ struct TaskResult: Identifiable, Equatable {
 
 // MARK: what gets said aloud
 
-/// The speaking rules, the same as the phone page's (saarthi/remote/static/app.js):
-/// - never: nothing. always: the summary of every task too.
-/// - smart (default): approval questions and errors that stop a task, always; the answer when the
-///   task asked for something (up to about 3 items, then "the rest is on screen"); the one-sentence
-///   summary only after a long task (over 10 s) or when the popover is closed (looked away).
-/// - never logs or step lists; a task you stopped yourself says nothing.
+/// How a task's end is shown, and the speaking rules (the phone page's app.js follows the same):
+/// - A reply or an answer within `autoOpenWithin` seconds opens the popover on the result card:
+///   the person asked and is waiting. Later, or for a task that did something, the floating strip
+///   shows the result for a few seconds instead, without taking keyboard focus.
+/// - Speech: never: nothing. always: the summary of every task too. smart (default): approval
+///   questions and errors that stop a task, always; the answer or reply (up to about 3 items, then
+///   "the rest is on screen"); a plain summary only after a long task (over 10 s), when the person
+///   has likely looked away. Never logs or step lists; a task you stopped yourself says nothing.
+/// - A notification only after a long task, so the result waits in Notification Center.
 enum SpeechPolicy {
     static let longTask: Double = 10
+    static let autoOpenWithin: Double = 20
 
-    static func atTaskEnd(_ r: TaskResult, mode: String, popoverShown: Bool) -> String? {
+    static func atTaskEnd(_ r: TaskResult, mode: String) -> String? {
         guard mode != "never", !r.stopped else { return nil }
         if r.failed { return r.spoken.isEmpty ? "\(r.title) \(r.fix)" : r.spoken }
         if r.hasAnswer { return r.spokenAnswer.isEmpty ? Markdown.plain(r.answer) : r.spokenAnswer }
-        let summary = r.spoken.isEmpty ? r.title : r.spoken
-        if mode == "always" || (r.wallSecs ?? 0) > longTask || !popoverShown { return summary }
+        if r.isReply { return String(r.title.prefix(240)) }  // the whole reply, not its first sentence
+        if mode == "always" || (r.wallSecs ?? 0) > longTask { return r.spoken.isEmpty ? r.title : r.spoken }
         return nil
     }
+
+    /// Open the popover on the result card when the task ends?
+    static func opensPopover(_ r: TaskResult) -> Bool { r.isReply && (r.wallSecs ?? 0) <= autoOpenWithin }
+
+    static func notifies(_ r: TaskResult) -> Bool { !r.stopped && (r.wallSecs ?? 0) > longTask }
+
+    /// How long the floating strip shows the result.
+    static func stripSeconds(_ r: TaskResult) -> Double { r.failed ? 15 : (r.isReply ? 12 : 6) }
 
     /// Approval questions and errors that kept a task from starting.
     static func important(mode: String) -> Bool { mode != "never" }

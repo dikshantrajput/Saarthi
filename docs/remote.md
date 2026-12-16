@@ -143,7 +143,7 @@ themselves after 30 s.
 - **Spoken replies** (`speechSynthesis`, Indian English voice when the phone has one), the same rules as
   the Mac app. **Speak** at the bottom of the page:
   - *when it matters* (default): approval questions and errors, always; the answer to a question (up
-    to 3 items, then "the rest is on screen"); a plain "done" only after a task over 10 seconds, or
+    to 3 items, then "the rest is on screen"), or a reply ("hey") in full; a plain "done" only after a task over 10 seconds, or
     when the page isn't in front.
   - *after every task*, or *never*.
 

@@ -135,8 +135,14 @@ first time a task uses them. Click **Allow**.
   "Searching Gmail for is:unread", "Reading the first email", with a spinner on the current one and
   ✓ or ✗ when it ends. "Thinking…" means a model call is deciding the next step. The exact tool calls,
   `[ai N]` timings and engine messages are under **Details**.
-- **Result card:** when a task ends, a card above the steps shows how it went, and stays until the
-  next task:
+- **When a task ends**, the result comes to you:
+  - **A reply or an answer** ("hey", "read my first 3 unread emails and tell me") opens the popover on
+    the result card, if it came within 20 seconds. Later than that you've probably moved on, so it
+    waits in the strip instead of jumping in front of what you're typing.
+  - **A task that did something** ("make a note called Groceries"): the floating strip shows the result
+    for a few seconds ("✓ Made a note called Groceries", 15 s for an error), with **Show** and ✕. It
+    never takes keyboard focus.
+- **Result card:** in the popover, above the steps, and it stays until the next task:
   - **A question** ("read my first 3 unread emails and tell me") shows the answer itself, as a short
     list. A long answer makes the popover taller, up to a limit, then scrolls. The window button opens
     it in a window of its own.
@@ -145,8 +151,8 @@ first time a task uses them. Click **Allow**.
   - **An error** says what went wrong in plain words, with one thing to try.
   - A receipt at the bottom: the route (rules, saved recipe, planner, screen), the time, model calls,
     and "no screenshots" when none were taken.
-- **Notification:** when a task ends while the popover is closed, a macOS notification shows the result
-  (and the first line of the answer). Click it to open the popover on the result card. macOS asks once
+- **Notification:** after a task that took over 10 seconds, a macOS notification shows the result (and
+  the first line of the answer), so it waits in Notification Center if you'd switched away. Click it to open the popover on the result card. macOS asks once
   whether Saarthi may notify; System Settings → Notifications → Saarthi changes it. Not shown for a
   task you stopped. Needs the built app (`swift build` binaries can't post notifications).
 - **The pony** follows the task: thinking between steps, running while a step runs, pause sign while it
@@ -200,9 +206,9 @@ first time a task uses them. Click **Allow**.
   - **When it matters** (default):
     - approval questions and errors that stop a task, always
     - the answer when the task asked for something: up to 3 items, then "the rest is on screen"
-    - the one-sentence result only after a task that took over 10 seconds, or when the popover is
-      closed at the end. It closes for every task so the agent can work on the app in front, so in
-      practice the result is said unless you reopened the popover to watch.
+    - a reply ("Hey! How can I help?") in full
+    - a plain result ("Made a note called Groceries") only after a task that took over 10 seconds,
+      when you've likely looked away; a quick one is on screen already, in the strip
   - **After every task**: the result of every task too.
   - **Never**.
 

@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var hud: HUDPanel?
+    private let strip = StripState()        // the result the floating strip shows after a task
+    private var stripHide: DispatchWorkItem?
     private var settingsWindow: NSWindow?
     private var resultWindow: NSWindow?
     private var setupWindow: NSWindow?
@@ -62,7 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
             // Let the app that was in front get focus back before the planner looks at it.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun) }
         }
-        voice.popoverShown = { [weak self] in self?.popover.isShown ?? false }
         engine.onTaskEnd = { [weak self] r in self?.taskEnded(r) }
         if Self.canNotify { UNUserNotificationCenter.current().delegate = self }
         engine.onEngineStart = { [weak self] in self?.voice.engineRestarted() }
@@ -212,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     func showPopover() {
         guard let b = statusItem.button else { return }
+        if strip.result != nil { hideStrip() }
         NSApp.activate(ignoringOtherApps: true)
         if !popover.isShown {
             popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
@@ -229,7 +231,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     private func updateIndicators(running: Bool, asking: Bool, error: Bool) {
         statusItem.button?.image = menuBarIcon(dot: asking ? .systemOrange : (running ? .systemBlue : (error ? .systemRed : nil)))
-        if running { showHUD() } else { hud?.orderOut(nil) }
+        if running {
+            strip.result = nil
+            showHUD()
+        } else if strip.result == nil {
+            hud?.orderOut(nil)
+        }
     }
 
     // MARK: the end of a task
@@ -237,13 +244,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     /// A `swift build` binary has no bundle identifier, and UNUserNotificationCenter crashes without one.
     static var canNotify: Bool { Bundle.main.bundleIdentifier != nil }
 
+    /// Show how the task ended where the person is looking (see SpeechPolicy for the rules).
     private func taskEnded(_ r: TaskResult) {
-        voice.taskEnded(r)  // reads popover.isShown itself: decide before anything opens it
-        if !popover.isShown && !r.stopped { notify(r) }
+        voice.taskEnded(r)
+        if SpeechPolicy.notifies(r) { notify(r) }
+        if r.stopped { return }
+        if SpeechPolicy.opensPopover(r) {
+            showPopover()
+        } else if !popover.isShown {
+            showStrip(r)
+        }
     }
 
-    /// The result for someone who isn't looking at the popover. Clicking it opens the popover on
-    /// the result card.
+    /// The floating strip turns into the result for a few seconds; it never takes keyboard focus.
+    private func showStrip(_ r: TaskResult) {
+        strip.result = r
+        showHUD()
+        stripHide?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.hideStrip() }
+        stripHide = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + SpeechPolicy.stripSeconds(r), execute: w)
+    }
+
+    private func hideStrip() {
+        stripHide?.cancel()
+        strip.result = nil
+        if !engine.running { hud?.orderOut(nil) }
+    }
+
+    /// After a long task, the result also waits in Notification Center. Clicking it opens the
+    /// popover on the result card.
     private func notify(_ r: TaskResult) {
         guard Self.canNotify else { return }
         let (title, body) = SpeechPolicy.notification(r)
@@ -284,8 +314,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
             p.canHide = false  // stays when we hide the app to hand focus back
             p.isMovableByWindowBackground = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            p.contentView = FirstClickHostingView(rootView: HUDView(engine: engine, voice: voice,
-                                                                    openPopover: { [weak self] in self?.showPopover() }))
+            p.contentView = FirstClickHostingView(rootView: HUDView(
+                engine: engine, voice: voice, strip: strip,
+                openPopover: { [weak self] in self?.hideStrip(); self?.showPopover() },
+                dismiss: { [weak self] in self?.hideStrip() }))
             hud = p
         }
         guard let p = hud else { return }

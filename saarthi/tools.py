@@ -153,6 +153,8 @@ Rules:
 - Pausing, resuming or skipping media (YouTube, Spotify, Music): media_key, nothing else.
 - Chrome blocks AppleScript "execute javascript" by default; don't use it.
 - Finish with the done tool (in the same reply as your last action). Don't ask the user questions.
+- Chat ("hey", "thanks", "what can you do?") and questions you can answer without the Mac: no actions,
+  just done, with the reply in `answer` (short) and a few words in `summary`.
 - `intent` is read to the user when they approve the step: say what it achieves in their terms
   ("Move report.pdf to the Trash", "Send the email to Rahul"), never the command itself."""
 

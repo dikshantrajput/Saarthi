@@ -360,10 +360,17 @@ struct LogView: View {
 
 /// A small floating strip shown during a task. It never takes keyboard focus, so it can't
 /// get in the way of the clicks and keys the agent sends; Stop works with one click.
+/// What the floating strip shows once a task has ended (nil while a task runs).
+final class StripState: ObservableObject {
+    @Published var result: TaskResult?
+}
+
 struct HUDView: View {
     @ObservedObject var engine: Engine
     @ObservedObject var voice: VoiceController
+    @ObservedObject var strip: StripState
     let openPopover: () -> Void
+    let dismiss: () -> Void
 
     private var subtitle: String {
         switch voice.phase {
@@ -377,6 +384,31 @@ struct HUDView: View {
     }
 
     var body: some View {
+        if let r = strip.result, !engine.running { resultBody(r) } else { runningBody }
+    }
+
+    /// The task ended while the popover was closed: its result, briefly.
+    private func resultBody(_ r: TaskResult) -> some View {
+        HStack(spacing: 8) {
+            MascotView(state: engine.mascot, height: 54)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title).font(.callout.weight(.semibold)).lineLimit(2)
+                let detail = r.failed ? r.fix : (r.hasAnswer ? Markdown.plain(r.answer) : r.receipt)
+                if !detail.isEmpty {
+                    Text(detail.replacingOccurrences(of: "\n", with: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            Button(r.hasAnswer ? "Show answer" : "Show", action: openPopover)
+            Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Dismiss")
+        }
+        .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 4)
+        .frame(width: 400, height: 64)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var runningBody: some View {
         HStack(spacing: 8) {
             MascotView(state: engine.mascot, height: 54)
             VStack(alignment: .leading, spacing: 2) {

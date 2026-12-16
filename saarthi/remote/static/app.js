@@ -224,6 +224,7 @@ function speechAtEnd(ev) {
   if (voice.mode === "never" || kind === "stopped") return "";
   if (kind === "failed") return ev.spoken || `${ev.problem || ""} ${ev.fix || ""}`;
   if ((s.answer || "").trim()) return ev.spoken_answer || plainMarkdown(s.answer);
+  if (s.actions === 0 && s.model_calls > 0) return (s.final_text || "").slice(0, 240);  // a reply ("hey"): all of it
   if (voice.mode === "always" || (s.wall_secs || 0) > 10 || document.hidden) return ev.spoken;
   return "";
 }

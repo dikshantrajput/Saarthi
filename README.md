@@ -76,8 +76,9 @@ and Hinglish all work, and names you list in Settings stay spelled exactly.
   spoken answer: they need a click or a tap**, so a TV or a stray "yes" can't delete or send anything.
   The engine enforces this, not just the buttons.
 - **Spoken replies:** by default Saarthi says approval questions, errors, and answers to questions (the
-  first few items, then "the rest is on screen"); a plain "done" only after a long task or when you
-  aren't looking at the popover. Never the log. *After every task* and *never* are in Settings → Voice
+  first few items, then "the rest is on screen") and replies in full; a plain "done" only after a task
+  over 10 seconds. A reply or answer opens the popover on it; other results show briefly in the
+  floating strip. Never the log. *After every task* and *never* are in Settings → Voice
   (and at the bottom of the phone page). In an Indian English voice when there is one; there's a mute
   toggle.
 
