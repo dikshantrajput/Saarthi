@@ -81,6 +81,14 @@ final class Engine: ObservableObject {
     var onEngineExit: (() -> Void)?
     /// A task waiting its turn (live voice: "do this next").
     @Published private(set) var queued: String?
+    /// The short-term conversation (saarthi/conversation.py): the last few tasks from this Mac,
+    /// push to talk, live voice and the phone, oldest first. From the "conversation" event.
+    @Published private(set) var turns: [ConvTurn] = []
+    /// What the running task was taken to mean ("→ exit full screen"), from the "resolved" event.
+    @Published private(set) var resolvedNow: String?
+    /// Remembered facts (saarthi/memory.py), and the answer to the last change made in Settings.
+    @Published private(set) var memoryFacts: [MemoryFact] = []
+    @Published var memoryMessage: String?
     private var acks: [String: ([String: Any]) -> Void] = [:]
     private var nextRef = 0
 
@@ -373,6 +381,15 @@ final class Engine: ObservableObject {
 
     func newPairingLink() { send(["cmd": "pair"]) }
 
+    /// The "New conversation" button: earlier tasks stop counting for follow-ups, everywhere.
+    func newConversation() { send(["cmd": "conversation", "clear": true]) }
+
+    /// Settings > Memory: op is add, edit, remove or clear.
+    func memory(_ op: String, text: String = "", id: String = "") {
+        memoryMessage = nil
+        send(["cmd": "memory", "op": op, "text": text, "id": id])
+    }
+
     func clearLog() { log.removeAll() }
 
     // MARK: mascot
@@ -435,6 +452,8 @@ final class Engine: ObservableObject {
             sendLiveSettings()
             narrator(["level": settings.talkLevel, "followups": settings.followups])
             if let q = queuedRun { queuedRun = nil; send(q) }
+            send(["cmd": "conversation"])
+            send(["cmd": "memory", "op": "list"])
             onEngineStart?()
         case "status":
             updateStatus(ev)
@@ -459,6 +478,7 @@ final class Engine: ObservableObject {
             steps = []
             findings = []
             narration = nil
+            resolvedNow = nil
             result = nil
             banner = nil
             taskDryRun = (ev["dry_run"] as? Bool) == true
@@ -531,6 +551,13 @@ final class Engine: ObservableObject {
             onLive?(ev)
         case "queued":
             queued = ev["task"] as? String
+        case "conversation":
+            turns = (ev["turns"] as? [[String: Any]] ?? []).enumerated().map { ConvTurn($1, index: $0) }
+        case "resolved":
+            if let t = ev["text"] as? String, !t.isEmpty { resolvedNow = t }
+        case "memory":
+            memoryFacts = (ev["facts"] as? [[String: Any]] ?? []).compactMap(MemoryFact.init)
+            if let r = ev["result"] as? [String: Any] { memoryMessage = r["message"] as? String }
         case "heard":
             let action = ev["action"] as? String ?? ""
             let said = ev["text"] as? String ?? ""
@@ -593,5 +620,50 @@ final class Engine: ObservableObject {
     private func appendLog(_ text: String, _ kind: LogLine.Kind = .info) {
         log.append(LogLine(text: text, kind: kind))
         if log.count > 1500 { log.removeFirst(log.count - 1500) }
+    }
+}
+
+
+/// One finished task in the conversation (a "conversation" event's turn).
+struct ConvTurn: Identifiable, Equatable {
+    let id: String
+    let said: String
+    let resolved: String
+    let outcome: String
+    let finalText: String
+    let answer: String
+    let followup: String
+    let via: String
+
+    init(_ d: [String: Any], index: Int) {
+        said = d["said"] as? String ?? ""
+        resolved = d["resolved"] as? String ?? ""
+        outcome = d["outcome"] as? String ?? ""
+        finalText = d["final_text"] as? String ?? ""
+        answer = d["answer"] as? String ?? ""
+        followup = d["followup"] as? String ?? ""
+        via = d["via"] as? String ?? ""
+        let ts = (d["ts"] as? NSNumber)?.doubleValue ?? 0
+        id = "\(index)-\(ts)"
+    }
+
+    /// The reply in one line: the answer's first line, or the result.
+    var reply: String {
+        let first = Markdown.plain(answer).components(separatedBy: .newlines).first { !$0.isEmpty } ?? ""
+        return first.isEmpty ? finalText : first
+    }
+
+    var fromPhone: Bool { via.hasPrefix("phone") }
+}
+
+/// A fact the person asked Saarthi to remember.
+struct MemoryFact: Identifiable, Equatable {
+    let id: String
+    let text: String
+
+    init?(_ d: [String: Any]) {
+        guard let id = d["id"] as? String, let text = d["text"] as? String else { return nil }
+        self.id = id
+        self.text = text
     }
 }

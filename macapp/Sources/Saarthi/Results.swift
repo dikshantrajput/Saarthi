@@ -32,6 +32,8 @@ struct TaskResult: Identifiable, Equatable {
     /// What a "yes" to the follow-up runs (an offer of a next step), or empty.
     var followupTask = ""
     var followupOffer = false
+    /// What a follow-up was taken to mean ("can you do it for me?" -> "exit full screen"), or empty.
+    var resolved = ""
 
     init() {}
 
@@ -55,6 +57,7 @@ struct TaskResult: Identifiable, Equatable {
         followup = f["text"] as? String ?? ""
         followupTask = f["task"] as? String ?? ""
         followupOffer = f["offer"] as? Bool ?? false
+        resolved = s["resolved_task"] as? String ?? ""
     }
 
     var finished: Bool { outcome == "finished" || outcome == "dry-run" }
@@ -232,6 +235,21 @@ private struct HeightKey: PreferenceKey {
 
 /// How the last task ended: the answer (or the summary), Copy / Speak / open in a window, an
 /// error in plain words with one fix, and a receipt. Stays until the next task starts.
+/// "“can you do it for me?” → exit full screen": shown under the person's words, small.
+struct ResolvedLine: View {
+    let said: String
+    let resolved: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if !said.isEmpty { Text("“\(said)”").font(.callout).lineLimit(2) }
+            Text("→ \(resolved)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                .help("Saarthi took this to mean: \(resolved)")
+        }
+        .textSelection(.enabled)
+    }
+}
+
 struct ResultCard: View {
     let result: TaskResult
     let speak: (String) -> Void
@@ -261,6 +279,9 @@ struct ResultCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !result.resolved.isEmpty {  // a follow-up: their words, and what they were taken to mean
+                ResolvedLine(said: result.task, resolved: result.resolved)
+            }
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: icon).foregroundStyle(tint).font(.title3)
                 Text(result.title).font(.headline).fixedSize(horizontal: false, vertical: true)
@@ -281,8 +302,10 @@ struct ResultCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: result.followupOffer ? "questionmark.bubble" : "lightbulb")
                         .foregroundStyle(Color.accentColor)
-                    Text(result.followup).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    if result.followup != result.answer {  // a question already shown as the answer: just the button
+                        Text(result.followup).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                     Spacer(minLength: 4)
                     if !result.followupTask.isEmpty, let accept {
                         Button("Yes, do it") { accept(result.followupTask) }

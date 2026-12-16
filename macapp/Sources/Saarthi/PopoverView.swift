@@ -19,9 +19,10 @@ struct PopoverView: View {
     @FocusState private var focused: Bool
     @AppStorage("showDetails") private var showDetails = false
 
-    /// Top to bottom: approvals (never scrolled away), the task box, how the last task ended, the
-    /// steps in plain words, and the raw log under Details. The popover takes its height from
-    /// this content; only the answer, the steps and the log scroll, each inside its own box.
+    /// Top to bottom: approvals (never scrolled away), the conversation so far (earlier tasks, then
+    /// how the last one ended: newest at the bottom), the task box, the steps in plain words, and
+    /// the raw log under Details. The popover takes its height from this content; only the thread,
+    /// the answer, the steps and the log scroll, each inside its own box.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
@@ -31,12 +32,20 @@ struct PopoverView: View {
                 AskCard(ask: ask, engine: engine, hotKey: settings.holdToTalk ? settings.hotKeyLabel : nil,
                         afterAnswer: { if engine.running { actions.handBackFocus() } })
             }
-            taskField
-            if engine.running && !engine.findings.isEmpty { SoFarCard(findings: engine.findings) }
+            if !engine.turns.isEmpty {
+                ConversationThread(turns: earlierTurns, canClear: !engine.turns.isEmpty && !engine.running,
+                                   clear: { engine.newConversation() })
+            }
             if let r = engine.result, !engine.running {
                 ResultCard(result: r, speak: { voice.speak($0, asked: true) }, openWindow: { actions.openResult(r) },
                            accept: { voice.runTask?($0, false, "typed") })
             }
+            taskField
+            if engine.running, let meant = engine.resolvedNow {
+                Text("→ \(meant)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .help("Saarthi took this to mean: \(meant)")
+            }
+            if engine.running && !engine.findings.isEmpty { SoFarCard(findings: engine.findings) }
             activity
             if engine.running { stopButton }
         }
@@ -44,6 +53,13 @@ struct PopoverView: View {
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { focused = true }
+    }
+
+    /// The conversation's turns before the one the result card shows (all of them while a task runs).
+    private var earlierTurns: [ConvTurn] {
+        var t = engine.turns
+        if let r = engine.result, !engine.running, let last = t.last, last.said == r.task { t.removeLast() }
+        return t
     }
 
     private var activity: some View {
@@ -233,6 +249,57 @@ struct PopoverView: View {
         }
     }
 
+}
+
+/// The earlier turns of the conversation, oldest first, small; and the "New conversation" button.
+/// Follow-ups ("do it", "the second one", "a little more") lean on these, from any device.
+struct ConversationThread: View {
+    let turns: [ConvTurn]
+    let canClear: Bool
+    let clear: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(turns.isEmpty ? "Conversation" : "Earlier in this conversation")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button(action: clear) { Label("New conversation", systemImage: "plus.bubble") }
+                    .buttonStyle(.borderless).font(.caption).disabled(!canClear)
+                    .help("Forget the earlier tasks: \"do it\" or \"the second one\" won't refer to them. "
+                          + "Also clears it on the phone. Ends by itself after 30 minutes idle.")
+            }
+            if !turns.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(turns) { t in row(t).id(t.id) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 120)
+                    .onAppear { if let id = turns.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
+                    .onChange(of: turns.last?.id) { id in if let id { proxy.scrollTo(id, anchor: .bottom) } }
+                }
+            }
+        }
+    }
+
+    private func row(_ t: ConvTurn) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                if t.fromPhone { Image(systemName: "iphone").font(.caption2).foregroundStyle(.secondary) }
+                Text("“\(t.said)”").font(.callout).lineLimit(2)
+            }
+            if !t.resolved.isEmpty && t.resolved != t.said {
+                Text("→ \(t.resolved)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if !t.reply.isEmpty {
+                Text(t.reply).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .textSelection(.enabled)
+    }
 }
 
 /// What the running task has found so far: the answer, growing, before the task ends.

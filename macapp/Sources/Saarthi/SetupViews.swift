@@ -143,6 +143,7 @@ struct SettingsView: View {
             LiveTab(settings: settings, engine: engine, reRegister: reRegisterLiveHotKey)
                 .tabItem { Label("Live", systemImage: "waveform") }
             RemoteTab(settings: settings, engine: engine).tabItem { Label("Phone", systemImage: "iphone") }
+            MemoryTab(engine: engine).tabItem { Label("Memory", systemImage: "brain") }
             EngineTab(engine: engine).tabItem { Label("Engine", systemImage: "cpu") }
         }
         .padding(18)
@@ -527,6 +528,75 @@ struct RemoteTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// What Saarthi keeps between tasks: the short-term conversation (memory only) and the facts the
+/// person asked it to remember (saarthi/memory.py: a file on this Mac, chmod 600).
+struct MemoryTab: View {
+    @ObservedObject var engine: Engine
+    @State private var newFact = ""
+    @State private var editing: String?
+    @State private var editText = ""
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Right now", value: engine.turns.isEmpty ? "No conversation"
+                               : "\(engine.turns.count) recent task\(engine.turns.count == 1 ? "" : "s")")
+                Button("New conversation") { engine.newConversation() }.disabled(engine.turns.isEmpty)
+                Text("Follow-ups like \"do it for me\", \"reply to the second one\" or \"a little more\" use the last few "
+                     + "tasks, from this Mac, push to talk, live voice and the phone. Kept in memory only, never on disk. "
+                     + "It ends after 30 minutes without a task, or when you say \"new conversation\" or \"forget that\".")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("Conversation") }
+
+            Section {
+                if engine.memoryFacts.isEmpty {
+                    Text("Nothing yet. Say \"remember that Rahul is rahul@example.com\", or add one below.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(engine.memoryFacts) { f in
+                    HStack {
+                        if editing == f.id {
+                            TextField("Fact", text: $editText).onSubmit { save(f) }
+                            Button("Save") { save(f) }
+                        } else {
+                            Text(f.text).textSelection(.enabled)
+                            Spacer()
+                            Button { editing = f.id; editText = f.text } label: { Image(systemName: "pencil") }
+                                .buttonStyle(.borderless).help("Edit")
+                            Button { engine.memory("remove", id: f.id) } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless).help("Forget this")
+                        }
+                    }
+                }
+                HStack {
+                    TextField("Add a fact, e.g. My manager is Priya", text: $newFact).onSubmit(add)
+                    Button("Add", action: add).disabled(newFact.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if let m = engine.memoryMessage { Text(m).font(.caption).foregroundStyle(.secondary) }
+                Text("Only what you ask it to remember. Never passwords, codes or card numbers. Stored on this Mac "
+                     + "(~/.config/saarthi/memory.json), and given to the AI with tasks they relate to.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !engine.memoryFacts.isEmpty {
+                    Button("Forget everything", role: .destructive) { engine.memory("clear") }
+                }
+            } header: { Text("Remembered facts") }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func add() {
+        let t = newFact.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        engine.memory("add", text: t)
+        newFact = ""
+    }
+
+    private func save(_ f: MemoryFact) {
+        engine.memory("edit", text: editText, id: f.id)
+        editing = nil
     }
 }
 
