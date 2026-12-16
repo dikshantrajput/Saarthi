@@ -1,0 +1,174 @@
+"""The route chain shared by the terminal and the remote server:
+rules -> recipes -> planner -> screen, cheapest first."""
+
+from __future__ import annotations
+
+import time
+
+from macpilot.errors import SCREEN_PERMISSION_HELP, friendly, screen_recording_allowed
+from macpilot.macos import screen_locked
+from macpilot.runlog import RunLog, record
+
+
+def _stats_line(stats: dict) -> str:
+    return (f"{stats.get('model_calls', 0)} model call(s), model {stats.get('model_secs', 0):.1f}s, "
+            f"actions {stats.get('action_secs', 0):.1f}s, tokens in/out "
+            f"{stats.get('input', 0)}/{stats.get('output', 0)}")
+
+
+def _verdict(args, io) -> str:
+    """Ask "did it work?" only with --review; otherwise don't interrupt."""
+    return io.ask_verdict() if getattr(args, "review", False) else ""
+
+
+def run_task(task: str, args, io) -> dict:
+    """Run one task through the routes, cheapest first. Used by the terminal and by the
+    remote server alike; `io` decides where messages and approvals go.
+    Returns a summary dict (route, outcome, final_text, verdict, ...)."""
+    from macpilot.recipes import RecipeBook, replay
+    book = RecipeBook(args.runs_dir / "recipes.json")
+    started = time.time()
+    use_ai_routes = not args.screen_only
+
+    if screen_locked():
+        io.say("[mac] the screen is locked: clicks, typing and screenshots won't reach apps. "
+               "Rules, shell and AppleScript may still work; the screen route is off for this task.")
+        args.no_screen = True
+
+    # 1. rules ------------------------------------------------------------- #
+    if use_ai_routes and not args.no_rules:
+        from macpilot.rules import match_rule
+        rule = match_rule(task)
+        if rule is not None:
+            if args.dry_run:
+                io.say(f"[rules] [dry-run] would {rule.label}  (no AI)")
+                return dict(task=task, route="rules", outcome="dry-run", final_text=rule.label)
+            ok, msg = rule.run()
+            ms = (time.time() - started) * 1000
+            io.say(f"[rules] {'done' if ok else 'failed'}: {msg}  ({ms:.0f} ms, no AI)")
+            if ok or not rule.fallthrough_on_fail:
+                summary = dict(task=task, route="rules", model="-", effort="-", width="-",
+                               outcome="finished" if ok else "error", verdict="y" if ok else "n",
+                               model_calls=0, actions=1, wall_secs=round(ms / 1000, 2), model_secs=0,
+                               usage=dict(input=0, output=0), cost_usd=0, final_text=msg)
+                record(args.runs_dir, summary)
+                return summary
+            io.say("[rules] falling through to the AI")
+
+    if not args.dry_run:
+        from macpilot.keyboard import require_accessibility
+        require_accessibility()
+    ax = None
+    if use_ai_routes:
+        from macpilot.accessibility import AX
+        ax = AX()
+
+    # 2. recipes ----------------------------------------------------------- #
+    note = ""
+    steps = None if (args.screen_only or args.no_recipes) else book.get(task)
+    if steps:
+        io.say(f"[recipe] replaying {len(steps)} saved step(s), no AI" + ("  (DRY RUN)" if args.dry_run else ""))
+        log = RunLog(args.runs_dir, task, "recipe")
+        try:
+            outcome, msg = replay(steps, io, ax, log, dry_run=args.dry_run)
+        except KeyboardInterrupt:
+            outcome, msg = "aborted", ""
+        wall = time.time() - started
+        io.say(f"[recipe] {outcome}: {msg}  ({wall:.1f}s)")
+        if args.dry_run:
+            return dict(task=task, route="recipe", outcome="dry-run", final_text=msg)
+        if outcome == "failed":
+            book.forget(task)  # stale: the AI will make a fresh one
+            note = f"\n\n(A saved recipe for this task failed at {msg}. The app may have changed.)"
+            io.say("[recipe] deleted the stale recipe; asking the AI instead")
+        else:
+            summary = dict(task=task, route="recipe", model="-", effort="-", width="-", outcome=outcome,
+                           model_calls=0, actions=len(steps), wall_secs=round(wall, 1), model_secs=0,
+                           usage=dict(input=0, output=0), cost_usd=0, final_text=msg)
+            summary["verdict"] = _verdict(args, io) if outcome == "finished" else "n"
+            if summary["verdict"] == "n" and outcome == "finished":
+                book.forget(task)
+                io.say("[recipe] deleted; next time the AI will plan it again")
+            log.finish(summary)
+            return summary
+
+    # 3. planner ----------------------------------------------------------- #
+    route, stats, text, outcome = "screen", {}, "", "escalate"
+    log = RunLog(args.runs_dir, task, args.model)
+    if use_ai_routes:
+        from macpilot.planner import run_planner
+        route = "planner"
+        io.say(f"[planner] {args.model} (effort {args.effort}); logging to {log.dir}"
+               + ("  (DRY RUN)" if args.dry_run else ""))
+        try:
+            outcome, text, stats = run_planner(task + note, args, log, io=io, ax=ax)
+        except KeyboardInterrupt:
+            outcome, text, stats = "aborted", "", {}
+            io.say("\nAborted.")
+        except Exception as e:  # API errors etc.: the screen route would fail the same way
+            outcome, text, stats = "error", friendly(e, args.model), {}
+            io.say(f"[planner] error: {text}")
+        io.say(f"[planner] {outcome} in {time.time() - started:.1f}s: {_stats_line(stats)}")
+        if args.dry_run:
+            io.say("[dry-run] nothing was changed; not recorded.")
+            return dict(task=task, route="planner", outcome="dry-run", final_text=text)
+
+    # 4. screen ------------------------------------------------------------ #
+    screen_stats: dict = {}
+    if outcome in ("escalate", "max_steps") and not args.no_screen and not args.dry_run:
+        handoff = task if not use_ai_routes else \
+            f"{task}\n\nNote from a previous attempt without the screen: {text}"
+        if use_ai_routes:
+            io.say(f"[screen] handing over: {text}")
+            route = "planner->screen"
+        if args.screen == "claude":
+            from macpilot.screen_claude import run_screen_claude as run_screen
+        else:
+            from macpilot.screen_openai import run_screen_openai as run_screen
+        screen_model = args.claude_model if args.screen == "claude" else args.model
+        if not screen_recording_allowed():
+            outcome, text = "error", SCREEN_PERMISSION_HELP
+            io.say(f"[screen] {text}")
+        else:
+            try:
+                outcome, text, screen_stats = run_screen(handoff, args, log, io)
+            except KeyboardInterrupt:
+                outcome, text = "aborted", ""
+                io.say("\nAborted.")
+            except Exception as e:
+                outcome, text = "error", friendly(e, screen_model)
+                io.say(f"[screen] error: {text}")
+            io.say(f"[screen] {outcome}: {_stats_line(screen_stats)}")
+
+    # summary -------------------------------------------------------------- #
+    wall = time.time() - started
+
+    def total(k: str) -> float:
+        return (stats.get(k) or 0) + (screen_stats.get(k) or 0)
+
+    screen_model = args.claude_model if args.screen == "claude" else args.model
+    summary = dict(task=task, route=route,
+                   model=args.model if route == "planner" else screen_model,
+                   effort=args.effort if route == "planner" else (args.screen_effort or "-"),
+                   width=args.width if "screen" in route else "-",
+                   outcome=outcome, final_text=text, wall_secs=round(wall, 1),
+                   model_calls=int(total("model_calls")), actions=int(total("actions")),
+                   model_secs=round(total("model_secs"), 1),
+                   usage=dict(input=int(total("input")), output=int(total("output"))),
+                   cost_usd=screen_stats.get("cost_usd"))
+    io.say(f"\n--- {route}: {outcome} in {wall:.0f}s, {summary['model_calls']} model call(s), "
+           f"{summary['actions']} action(s) ---")
+    summary["verdict"] = _verdict(args, io) if outcome == "finished" else ""
+    log.finish(summary)
+    io.say(f"Saved run to {log.dir}")
+
+    # Without --review, a run the planner finished becomes a recipe straight away. A recipe that
+    # stops working deletes itself on the next try, and --forget removes one by hand.
+    confirmed = summary["verdict"] == "y" if getattr(args, "review", False) else True
+    if (confirmed and route == "planner" and outcome == "finished"
+            and stats.get("steps") and not args.no_recipes):
+        book.save(task, stats["steps"])
+        io.say(f"Saved as a recipe ({len(stats['steps'])} steps): the same task will replay with no AI. "
+               f"Undo: macpilot --forget {task!r}")
+    return summary
+

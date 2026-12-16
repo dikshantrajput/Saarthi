@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="macpilot">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <title>macpilot</title>
+</head>
+<body>
+  <header>
+    <div class="brand"><span id="dot" class="dot" title="connection"></span> macpilot</div>
+    <div id="mac" class="mac">connecting…</div>
+  </header>
+
+  <!-- shown until this browser is paired -->
+  <section id="pair" class="card" hidden>
+    <h2>Pair this phone</h2>
+    <p>Run <code>macpilot serve --tailscale</code> on your Mac and open the pairing link it prints
+       (or scan its QR code). Using the Home Screen app? Paste the link or code here:</p>
+    <form id="pair-form" class="row">
+      <input id="pair-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pairing link or code">
+      <button type="submit">Pair</button>
+    </form>
+  </section>
+
+  <main id="main" hidden>
+    <form id="task-form" class="card">
+      <textarea id="task" rows="3" placeholder="What should your Mac do?" enterkeyhint="send"></textarea>
+      <div class="row">
+        <label class="toggle"><input type="checkbox" id="auto"> Auto-approve safe actions</label>
+        <label class="toggle"><input type="checkbox" id="dry"> Dry run</label>
+      </div>
+      <div class="row">
+        <button type="button" id="mic" class="secondary" hidden>🎤 Speak</button>
+        <button type="submit" id="run" class="primary">Run</button>
+      </div>
+    </form>
+
+    <button id="stop" class="stop" hidden>■ STOP</button>
+
+    <section id="prompts"></section>
+
+    <section class="card">
+      <div class="row space">
+        <h3>Screen</h3>
+        <label class="toggle"><input type="checkbox" id="live"> Live</label>
+      </div>
+      <img id="screen" alt="" hidden>
+      <p id="screen-note" class="muted">Turn on Live to see the Mac's screen (about one frame a second).</p>
+    </section>
+
+    <section class="card">
+      <div class="row space">
+        <h3>Activity</h3>
+        <button type="button" id="clear" class="link">clear</button>
+      </div>
+      <ol id="log"></ol>
+    </section>
+
+    <footer>
+      <button type="button" id="logout" class="link">Log out this phone</button>
+      <span id="version" class="muted"></span>
+    </footer>
+  </main>
+
+  <template id="confirm-tpl">
+    <div class="card prompt">
+      <div class="risk"></div>
+      <h3>Allow this action?</h3>
+      <pre class="label"></pre>
+      <div class="countdown muted"></div>
+      <div class="row">
+        <button class="allow primary">Allow</button>
+        <button class="skip secondary">Skip</button>
+        <button class="deny danger">Stop task</button>
+      </div>
+    </div>
+  </template>
+
+  <template id="verdict-tpl">
+    <div class="card prompt">
+      <h3>Did it work?</h3>
+      <p class="muted">A "Yes" on a planner run saves it as a recipe that replays without the AI next time.</p>
+      <div class="row">
+        <button class="v-y primary">Yes</button>
+        <button class="v-partial secondary">Partly</button>
+        <button class="v-n danger">No</button>
+      </div>
+    </div>
+  </template>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+"""Route 3: an AI planner with exact tools and no screenshots (OpenAI Responses API).
+
+Speed and token habits (several borrowed from Freefall):
+- the current UI list is attached to the task, so the model can act on [ids] at once
+- it puts all its actions plus `done` in one reply; they run in order and stop at the first failure
+- an element list is only re-sent after the UI changed or something failed, and only if it differs
+  from the last one sent
+- every executed step is recorded so a confirmed run can be replayed later with no model (recipes)
+"""
+
+from __future__ import annotations
+
+import json
+import time
+
+from macpilot import overlay_client as fx
+from macpilot.console import ConsoleIO
+from macpilot.errors import API_RETRIES, API_TIMEOUT
+from macpilot.tools import (
+    BY_ELEMENT,
+    PLANNER_PROMPT,
+    QUIET,
+    READ_ONLY,
+    TOOLS,
+    UI_CHANGING,
+    execute_tool,
+    gate,
+    label_for,
+)
+
+TERMINAL_APPS = {"Terminal", "iTerm2", "Code", "Visual Studio Code", "Cursor", "Warp", "Ghostty",
+                 "Alacritty", "kitty", "WezTerm", "Hyper", "Python"}
+# What a recipe replays: anything that acts. Lookups are only for the model's benefit.
+RECORDED = {"run_shell", "run_applescript", "run_shortcut", "open_app", "open_url", "press_menu",
+            "press", "fill", "key", "type_text", "wait", "highlight", "clear_highlights", "media_key"}
+UI_UNCHANGED = "Current UI: unchanged since the last list; its ids are still valid."
+
+
+def ui_context(ax, limit: int = 60) -> str:
+    """Compact element list of the app being worked on.
+    Skips terminals/IDEs: that's where this agent runs, and it can hold secrets."""
+    front = ax.frontmost()
+    if front in TERMINAL_APPS:
+        return f"(Frontmost app is {front}, the agent's own terminal; its UI is not shown. Open the target app first.)"
+    try:
+        return "Current UI (ids valid until the next UI list):\n" + ax.snapshot(None, None, limit=limit)
+    except Exception as e:
+        return f"(Could not read the UI: {e})"
+
+
+def _out(call_id: str, text: str) -> dict:
+    return {"type": "function_call_output", "call_id": call_id, "output": text}
+
+
+def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[str, str, dict]:
+    """Returns (outcome, final_text, stats).
+    outcome: finished | escalate | max_steps | rejected
+    stats["steps"]: executed steps, in the form recipes.py replays."""
+    if client is None:
+        from openai import OpenAI
+        client = OpenAI(timeout=API_TIMEOUT, max_retries=API_RETRIES)
+    if ax is None:
+        from macpilot.accessibility import AX
+        ax = AX()
+    io = io or ConsoleIO(args.auto)
+    stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[])
+
+    last_ui = ui_context(ax)
+    context = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
+    next_input: list = [{"role": "user", "content": f"{task}\n\n{context}"}]
+    prev = None
+    final = ""
+
+    for step in range(1, args.max_steps + 1):
+        io.checkpoint()
+        t0 = time.time()
+        kw: dict = dict(model=args.model, instructions=PLANNER_PROMPT, tools=TOOLS, input=next_input)
+        if prev:
+            kw["previous_response_id"] = prev
+        if args.effort:
+            kw["reasoning"] = {"effort": args.effort}
+        resp = client.responses.create(**kw)
+        dt = time.time() - t0
+        prev = resp.id
+        stats["model_calls"] += 1
+        stats["model_secs"] += dt
+        if resp.usage:
+            stats["input"] += resp.usage.input_tokens or 0
+            stats["output"] += resp.usage.output_tokens or 0
+
+        calls = [o for o in resp.output if o.type == "function_call"]
+        if resp.output_text:
+            final = resp.output_text.strip()
+        io.say(f"  [ai {step}] {dt:.1f}s, {len(calls)} call(s)" + (f" — {final}" if final and not calls else ""))
+        if not calls:
+            return "finished", final, stats
+
+        outputs: list = []
+        stop = None          # (outcome, text)
+        failed = False       # an action failed: skip the rest of this batch
+        ui_changed = False
+        for c in calls:
+            if stop or failed:  # every call needs an answer, but nothing runs after a stop/failure
+                why = "Not executed: an earlier action in this turn failed." if failed else "Not executed."
+                outputs.append(_out(c.call_id, why))
+                continue
+            try:
+                a = json.loads(c.arguments or "{}")
+            except json.JSONDecodeError as e:
+                outputs.append(_out(c.call_id, f"ERROR bad JSON arguments: {e}"))
+                failed = True
+                continue
+
+            if c.name == "done":
+                final = a.get("summary", "") or final
+                outputs.append(_out(c.call_id, "ok"))
+                stop = ("finished", final)
+                io.say(f"    done: {final}")
+                continue
+            if c.name == "use_screen":
+                io.say(f"    {label_for(c.name, a, ax)}")
+                outputs.append(_out(c.call_id, "Handing over."))
+                stop = ("escalate", f"{a.get('reason', '')}. Progress so far: {a.get('progress', '')}")
+                continue
+
+            if args.dry_run and c.name not in READ_ONLY:
+                io.say(f"    [dry-run] would run {label_for(c.name, a, ax)}")
+                log.action(route="planner", step=step, action=c.name, input=a, ok=None, output="dry-run")
+                outputs.append(_out(c.call_id, "DRY RUN: not executed. Assume it succeeded and continue."))
+                continue
+
+            io.checkpoint()
+            approved, reason = gate(io, c.name, a, ax)
+            if not approved:
+                if reason is None:
+                    stop = ("rejected", label_for(c.name, a, ax))
+                    outputs.append(_out(c.call_id, "User stopped the run."))
+                else:
+                    outputs.append(_out(c.call_id, f"User rejected this action: {reason}"))
+                    failed = True
+                continue
+
+            # remember what an [id] pointed at, for replay (ids are renumbered every run)
+            target = None
+            if c.name in BY_ELEMENT:
+                target = dict(app=getattr(ax, "cache_app", "") or None, label=ax.label_of(int(a.get("id", -1))))
+            if c.name not in QUIET:
+                fx.status(label_for(c.name, a, ax)[:110])
+            a0 = time.time()
+            try:
+                ok, out = execute_tool(c.name, a, ax)
+            except Exception as e:  # report back so the model can adapt
+                ok, out = False, f"{type(e).__name__}: {e}"
+            if c.name == "get_ui":
+                last_ui = ""  # the model now holds that list's ids, so never answer "unchanged"
+            if c.name in UI_CHANGING:
+                ui_changed = True
+                time.sleep(0.4)  # let the UI react before the next read
+            secs = time.time() - a0
+            stats["actions"] += 1
+            stats["action_secs"] += secs
+            if ok and c.name in RECORDED:
+                stats["steps"].append(dict(tool=c.name, args=a, **({"target": target} if target else {})))
+            log.action(route="planner", step=step, action=c.name, input=a, ok=ok, output=out[:300],
+                       secs=round(secs, 3))
+            outputs.append(_out(c.call_id, out if ok else f"ERROR: {out}"))
+            if not ok:
+                failed = True
+                stats["failed"] += 1
+
+        if stop:
+            return stop[0], stop[1], stats
+        # re-attach the UI so the next reply can act on [ids] without a get_ui round trip,
+        # but don't spend tokens re-sending a list the model already has
+        if ui_changed or failed:
+            ui = ui_context(ax)
+            outputs.append({"role": "user", "content": UI_UNCHANGED if ui == last_ui else ui})
+            last_ui = ui
+        next_input = outputs
+
+    return "max_steps", final, stats

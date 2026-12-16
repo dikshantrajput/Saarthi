@@ -1,0 +1,218 @@
+"""Route 1: fixed phrases handled with no AI.
+
+Matching is pure: match_rule() returns what would run without running it,
+so --dry-run and the tests never touch the Mac.
+"""
+
+from __future__ import annotations
+
+import re
+import urllib.parse
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from macpilot.macos import (
+    BROWSERS,
+    SEARCH_URLS,
+    app_running,
+    as_str,
+    frontmost_app,
+    media_key,
+    normalize_url,
+    open_app,
+    open_url,
+    osascript,
+    sh,
+)
+
+
+@dataclass
+class Rule:
+    label: str
+    run: Callable[[], tuple[bool, str]] = field(repr=False)
+    fallthrough_on_fail: bool = False  # e.g. unknown app name -> let the AI try
+
+
+_BROWSER_RE = r"(?:\s+(?:in|on|using)\s+(?P<browser>safari|google chrome|chrome|firefox|arc|brave|edge))?"
+
+LOCK = {"lock screen", "lock the screen", "lock my screen", "lock my mac", "lock mac", "lock computer",
+        "lock the computer"}
+DISPLAY_SLEEP = {"sleep display", "display sleep", "turn off display", "turn off the display",
+                 "turn off screen", "turn off the screen", "display off", "screen off"}
+# odd media phrasings the regex below doesn't cover
+MEDIA_EXTRA = {"play pause": "play_pause", "play/pause": "play_pause", "toggle music": "play_pause",
+               "last song": "previous", "go back a song": "previous"}
+_MEDIA_VERBS = {"play": "play", "resume": "play", "unpause": "play", "continue": "play",
+                "pause": "pause", "stop": "pause", "toggle": "play_pause",
+                "skip": "next", "next": "next", "previous": "previous", "prev": "previous"}
+_MEDIA_RE = re.compile(
+    r"^(?:please\s+)?(?P<verb>play|resume|unpause|continue|pause|stop|toggle|skip|next|previous|prev)"
+    r"(?P<what>(?:\s+(?:the|my|this|current|that|playing|youtube|yt|spotify|apple|music|song|track|"
+    r"video|audio|media|playback))*)$")
+_NOT_APP_WORDS = {"and", "then", "with", "file", "files", "folder", "document", "my", "that", "which",
+                  "it", "this", "a", "an", "to", "from", "for", "of", "last", "latest", "yesterday", "email"}
+
+
+def _player_state(app: str) -> str:
+    ok, out = osascript(f"tell application {as_str(app)} to player state as string", timeout=5)
+    return out.strip() if ok else ""
+
+
+def _media(cmd: str, target: str | None = None) -> tuple[bool, str]:
+    """cmd: play | pause | play_pause | next | previous.
+    target: "Spotify" / "Music" (named in the task), "browser" (YouTube etc.), or None (whatever plays).
+    Spotify and Music are driven by AppleScript, which knows their state; anything else
+    (a YouTube tab) gets the keyboard's media key, which toggles."""
+    apps = [] if target == "browser" else [target] if target else ["Spotify", "Music"]
+    running = [a for a in apps if app_running(a)]
+    playing = [a for a in running if _player_state(a) == "playing"]
+    script = {"play": "play", "pause": "pause", "play_pause": "playpause",
+              "next": "next track", "previous": "previous track"}[cmd]
+    if cmd == "pause":
+        if playing:
+            for a in playing:
+                osascript(f"tell application {as_str(a)} to pause")
+            return True, f"paused {', '.join(playing)}"
+        if target in ("Spotify", "Music"):
+            return True, f"{target} isn't playing"
+    elif cmd == "play" and running and target != "browser":
+        app = running[0]
+        ok, out = osascript(f"tell application {as_str(app)} to play")
+        return ok, (f"{app}: play" if ok else out)
+    elif cmd != "play" and playing:
+        ok, out = osascript(f"tell application {as_str(playing[0])} to {script}")
+        return ok, (f"{playing[0]}: {script}" if ok else out)
+    return media_key("play_pause" if cmd in ("play", "pause") else cmd)
+
+
+def _media_rule(low: str) -> Rule | None:
+    if low in MEDIA_EXTRA:
+        cmd, words = MEDIA_EXTRA[low], ""
+    else:
+        m = _MEDIA_RE.match(low)
+        if not m:
+            return None
+        cmd, words = _MEDIA_VERBS[m["verb"]], m["what"]
+    target = ("Spotify" if "spotify" in words else "Music" if "apple music" in words
+              else "browser" if re.search(r"\b(youtube|yt|video)\b", words) else None)
+    where = {"Spotify": "Spotify", "Music": "Music", "browser": "browser media key"}.get(target, "whatever is playing")
+    return Rule(f"media: {cmd.replace('_', '/')} ({where})", lambda: _media(cmd, target))
+
+
+def _new_tab(browser: str | None) -> tuple[bool, str]:
+    if not browser:
+        front = frontmost_app()
+        browser = front if front in ("Google Chrome", "Safari") else (
+            "Google Chrome" if app_running("Google Chrome") else "Safari")
+    if browser == "Google Chrome":
+        script = ('tell application "Google Chrome"\nactivate\n'
+                  'if (count of windows) = 0 then make new window\n'
+                  'make new tab at end of tabs of window 1\nend tell')
+    else:
+        browser = "Safari"
+        script = ('tell application "Safari"\nactivate\n'
+                  'if (count of windows) = 0 then make new document\n'
+                  'tell window 1 to set current tab to (make new tab)\nend tell')
+    ok, out = osascript(script)
+    return ok, (f"new tab in {browser}" if ok else out)
+
+
+def _looks_like_app_name(name: str) -> bool:
+    words = name.lower().split()
+    return 0 < len(words) <= 3 and not (set(words) & _NOT_APP_WORDS)
+
+
+def _script_rule(label: str, script: str, done: str) -> Rule:
+    return Rule(label, lambda: (osascript(script)[0], done))
+
+
+def match_rule(task: str) -> Rule | None:
+    t = task.strip().rstrip(".!").strip()
+    low = re.sub(r"\s+", " ", t.lower())
+
+    # search <site> for <query> [in <browser>]  /  search for <query> on <site>
+    m = (re.match(r"^(?:search|look up|find)\s+(?P<site>google|youtube|wikipedia|amazon|maps)\s+for\s+(?P<q>.+?)"
+                  + _BROWSER_RE + "$", low)
+         or re.match(r"^(?:search|google|look up)\s+(?:for\s+)?(?P<q>.+?)\s+on\s+(?P<site>google|youtube|wikipedia|amazon|maps)"
+                     + _BROWSER_RE + "$", low))
+    if m:
+        url = SEARCH_URLS[m["site"]].format(urllib.parse.quote_plus(m["q"]))
+        b = m["browser"]
+        return Rule(f"open {url}" + (f" in {b}" if b else ""), lambda: open_url(url, b))
+
+    # open <url-ish> [in <browser>]
+    m = re.match(r"^(?:open|go to|visit|load)\s+(?P<url>(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)"
+                 + _BROWSER_RE + "$", low)
+    if m:
+        url = t[m.start("url"):m.end("url")]  # keep original casing of the path
+        b = m["browser"]
+        return Rule(f"open {normalize_url(url)}" + (f" in {b}" if b else ""), lambda: open_url(url, b))
+
+    # new tab [in <browser>]
+    m = re.match(r"^(?:open\s+)?(?:a\s+)?new\s+tab(?:\s+in\s+(?P<browser>safari|chrome|google chrome))?$", low)
+    if m:
+        b = BROWSERS.get(m["browser"]) if m["browser"] else None
+        return Rule(f"new tab in {b or 'current/default browser'}", lambda: _new_tab(b))
+
+    # volume
+    m = re.match(r"^(?:please\s+)?(?:(?:set|change|put|make|turn|increase|decrease|raise|lower|reduce|bump|adjust)"
+                 r"(?:\s+(?:up|down))?\s+)?(?:the\s+)?(?:system\s+|mac\s+)?(?:volume|sound)(?:\s+level)?\s+"
+                 r"(?:to\s+|at\s+)?(?P<n>\d{1,3})\s*(?:%|percent)?$", low)
+    if m:
+        n = min(int(m["n"]), 100)
+        return _script_rule(f"set volume to {n}", f"set volume output volume {n}", f"volume set to {n}")
+    if low in ("mute", "mute volume", "mute sound", "mute the volume", "mute the sound"):
+        return _script_rule("mute", "set volume output muted true", "muted")
+    if low in ("unmute", "unmute volume", "unmute sound", "unmute the volume", "unmute the sound"):
+        return _script_rule("unmute", "set volume output muted false", "unmuted")
+    m = re.match(r"^(?:(?P<v>increase|raise|decrease|lower|reduce)\s+(?:the\s+)?(?:volume|sound)"
+                 r"|(?:turn\s+)?(?:the\s+)?(?:volume|sound)\s+(?P<d>up|down)"
+                 r"|turn\s+(?P<d2>up|down)\s+(?:the\s+)?(?:volume|sound))$", low)
+    if m:
+        up = m["v"] in ("increase", "raise") or (m["d"] or m["d2"]) == "up"
+        return _script_rule(f"volume {'up' if up else 'down'} 10",
+                            f"set volume output volume ((output volume of (get volume settings)) + {10 if up else -10})",
+                            f"volume {'up' if up else 'down'}")
+
+    # media: Spotify/Music via AppleScript, YouTube etc. via the media key
+    rule = _media_rule(low)
+    if rule is not None:
+        return rule
+
+    # appearance (forgiving: "tune off dark mode", "switch to light mode", "dark mode")
+    m = re.match(r"^(?:please\s+)?(?:(?P<verb>turn|switch|set|put|tune|toggle|enable|disable|activate|deactivate|use)"
+                 r"(?:\s+to)?\s+)?(?:(?P<pre>on|off)\s+)?(?:the\s+)?(?P<mode>dark|light)\s+(?:mode|theme)"
+                 r"(?:\s+(?P<post>on|off))?$", low)
+    if m:
+        if m["verb"] == "toggle":
+            val = "not dark mode"
+        else:
+            on = (m["pre"] or m["post"] or ("off" if m["verb"] in ("disable", "deactivate") else "on")) == "on"
+            val = "true" if (m["mode"] == "dark") == on else "false"
+        return _script_rule(f"dark mode -> {val}",
+                            f'tell application "System Events" to tell appearance preferences to set dark mode to {val}',
+                            f"dark mode {val}")
+    if low in LOCK:
+        return _script_rule("lock screen",
+                            'tell application "System Events" to keystroke "q" using {control down, command down}',
+                            "locked")
+    if low in DISPLAY_SLEEP:
+        return Rule("display sleep (pmset displaysleepnow)", lambda: (sh(["pmset", "displaysleepnow"])[0], "display asleep"))
+
+    # quit/close <app>
+    m = re.match(r"^(?:quit|close|kill)\s+(?:the\s+)?(?P<app>[\w .&+-]+?)(?:\s+app)?$", t, re.I)
+    if m and not re.search(r"\b(tab|tabs|window|windows|file|document|this|it|all)\b", m["app"], re.I):
+        app = m["app"].strip()
+
+        def _quit() -> tuple[bool, str]:
+            ok, out = osascript(f"tell application {as_str(app)} to quit")
+            return ok, (f"quit {app}" if ok else out)
+        return Rule(f"quit {app}", _quit)
+
+    # open/launch <app>   (last, so URLs and tabs win)
+    m = re.match(r"^(?:open|launch|start|run)\s+(?:the\s+)?(?P<app>[\w .&+-]+?)(?:\s+app)?$", t, re.I)
+    if m and _looks_like_app_name(m["app"]):
+        name = BROWSERS.get(m["app"].strip().lower(), m["app"].strip())
+        return Rule(f"open app {name}", lambda: open_app(name), fallthrough_on_fail=True)
+
+    return None

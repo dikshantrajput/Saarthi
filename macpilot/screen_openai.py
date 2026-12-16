@@ -1,0 +1,198 @@
+"""Route 4 (default): screenshots + mouse/keyboard through OpenAI's computer tool
+(Responses API, tools=[{"type": "computer"}]). The SDK's ComputerToolset runs each
+computer_call's batched actions in order and attaches the screenshot; this module
+supplies the Mac driver and the loop."""
+
+from __future__ import annotations
+
+import time
+
+from macpilot import overlay_client as fx
+from macpilot.errors import API_RETRIES, API_TIMEOUT
+from macpilot.keyboard import Modifiers, map_key, type_text
+from macpilot.runlog import describe
+from macpilot.safety import RISKY_KEYS
+from macpilot.screen import MEDIA_TYPE, Screen, img_b64
+
+PROMPT = """You are operating a real macOS computer for the user.
+- It's a Mac: use the Command key (cmd) for shortcuts. cmd+space opens Spotlight; cmd+l focuses a browser address bar; cmd+t opens a tab.
+- Prefer keyboard shortcuts over hunting for small UI targets.
+- After each step, check the screenshot to confirm it worked; if not, try a different approach rather than repeating the same click.
+- Ignore the terminal window running this agent.
+- Never enter passwords, buy things, send messages, or delete anything unless the task says to. At a login, CAPTCHA or 2FA screen, stop and say so.
+- When finished (or stuck), stop using the computer and reply with a short summary."""
+
+
+def _mods(keys: list[str] | None) -> str | None:
+    return "+".join(keys) if keys else None
+
+
+class MacDriver:
+    """ComputerDriver for the local Mac. Coordinates arrive in screenshot space."""
+
+    def __init__(self, screen: Screen, log, settle: float):
+        self.screen, self.log, self.settle = screen, log, settle
+
+    def _to(self, x: int, y: int) -> tuple[float, float]:
+        return self.screen.to_logical([x, y])
+
+    def click(self, action) -> None:
+        import pyautogui
+        button = {"left": "left", "right": "right", "wheel": "middle"}.get(action.button)
+        if button is None:  # back/forward mouse buttons: browser shortcuts instead
+            pyautogui.hotkey("command", "[" if action.button == "back" else "]")
+            return
+        fx.glide(*self._to(action.x, action.y))
+        with Modifiers(_mods(action.keys)):
+            pyautogui.click(button=button)
+        fx.click(*pyautogui.position())
+
+    def double_click(self, action) -> None:
+        import pyautogui
+        fx.glide(*self._to(action.x, action.y))
+        with Modifiers(_mods(action.keys)):
+            pyautogui.click(clicks=2, interval=0.08)
+        fx.click(*pyautogui.position())
+
+    def drag(self, action) -> None:
+        import pyautogui
+        pts = [self._to(p.x, p.y) for p in action.path]
+        if len(pts) < 2:
+            raise ValueError("drag needs at least two points")
+        fx.glide(*pts[0])
+        fx.send(t="track", secs=0.3 * len(pts) + 0.5)
+        with Modifiers(_mods(action.keys)):
+            pyautogui.mouseDown()
+            for p in pts[1:]:
+                pyautogui.moveTo(*p, duration=0.25)
+            pyautogui.mouseUp()
+
+    def keypress(self, action) -> None:
+        import pyautogui
+        pyautogui.hotkey(*[map_key(k) for k in action.keys], interval=0.03)
+
+    def move(self, action) -> None:
+        fx.glide(*self._to(action.x, action.y))
+
+    def scroll(self, action) -> None:
+        import pyautogui
+        fx.glide(*self._to(action.x, action.y))
+        # scroll_x/scroll_y are pixels (positive y = down); pyautogui on macOS scrolls in lines
+        with Modifiers(_mods(action.keys)):
+            if action.scroll_y:
+                pyautogui.scroll(-max(1, round(abs(action.scroll_y) / 10)) * (1 if action.scroll_y > 0 else -1))
+            if action.scroll_x:
+                pyautogui.hscroll(max(1, round(abs(action.scroll_x) / 10)) * (1 if action.scroll_x > 0 else -1))
+
+    def type(self, action) -> None:
+        type_text(action.text)
+
+    def wait(self, action) -> None:
+        time.sleep(1.0)
+
+    def screenshot(self) -> dict:
+        b64 = img_b64(self.screen.grab_settled(self.settle))
+        self.log.screenshot(b64)
+        return {"type": "computer_screenshot", "image_url": f"data:{MEDIA_TYPE};base64,{b64}"}
+
+
+def action_view(action) -> tuple[str, dict]:
+    """(name, input dict in the shape RunLog.mark expects)."""
+    d = action.model_dump(exclude_none=True)
+    name = d.pop("type")
+    if "x" in d and "y" in d:
+        d["coordinate"] = [d.pop("x"), d.pop("y")]
+    if name == "drag" and d.get("path"):
+        path = d.pop("path")
+        d["start_coordinate"] = [path[0]["x"], path[0]["y"]]
+        d["coordinate"] = [path[-1]["x"], path[-1]["y"]]
+    return name, d
+
+
+def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
+    """Returns (outcome, final_text, stats)."""
+    import pyautogui
+    from openai import OpenAI
+    from openai.lib.computer import ComputerToolset, ComputerUseError
+
+    screen = Screen(args.width)
+    client = OpenAI(timeout=API_TIMEOUT, max_retries=API_RETRIES)
+    toolset = ComputerToolset(MacDriver(screen, log, args.settle))
+    io.say(f"[screen] OpenAI {args.model}; screenshots {screen.shot_w}x{screen.shot_h}. "
+           "Abort: Ctrl+C, or slam the mouse into a screen corner.")
+
+    stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, input=0, output=0)
+    state = {"step": 0, "rejected": ""}
+
+    def before_action(action) -> bool:
+        io.checkpoint()
+        name, inp = action_view(action)
+        if name == "screenshot":
+            return True
+        label = describe(name, inp)
+        risk = "delete key combo" if name == "keypress" and RISKY_KEYS.search("+".join(inp.get("keys", []))) else ""
+        if name == "wait":
+            io.say(f"    {label}")
+        else:
+            approved, _ = io.confirm(label, risk)
+            if not approved:
+                state["rejected"] = label
+                return False
+            if io.auto and not risk:
+                io.say(f"    {label}")
+        log.mark(name, inp)
+        fx.status(f"screen: {label}"[:110])
+        rec = {"route": "screen", "step": state["step"], "action": name, "input": inp}
+        if "coordinate" in inp:
+            rec["screen_pts"] = [round(v) for v in screen.to_logical(inp["coordinate"])]
+        log.action(**rec)
+        stats["actions"] += 1
+        return True
+
+    def approve_safety(call) -> bool:
+        msgs = "; ".join(f"[{c.code}] {c.message}" for c in call.pending_safety_checks)
+        return io.confirm(f"continue despite the model's safety check: {msgs}", "safety check")[0]
+
+    base: dict = dict(model=args.model, tools=[{"type": "computer"}], instructions=PROMPT)
+    if args.screen_effort:
+        base["reasoning"] = {"effort": args.screen_effort}
+
+    outcome, final = "max_steps", ""
+    next_input: object = task
+    prev = None
+    try:
+        for step in range(1, args.screen_steps + 1):
+            state["step"] = step
+            io.checkpoint()
+            t0 = time.time()
+            resp = client.responses.create(**base, input=next_input,
+                                           **({"previous_response_id": prev} if prev else {}))
+            dt = time.time() - t0
+            prev = resp.id
+            stats["model_calls"] += 1
+            stats["model_secs"] += dt
+            if resp.usage:
+                stats["input"] += resp.usage.input_tokens or 0
+                stats["output"] += resp.usage.output_tokens or 0
+            if resp.output_text:
+                final = resp.output_text.strip()
+                io.say(f"  [screen {step}] {final}")
+
+            calls = [item for item in resp.output if item.type == "computer_call"]
+            n = sum(len(c.actions or ([c.action] if c.action else [])) for c in calls)
+            io.say(f"  [screen {step}] model call {dt:.1f}s, {n} action(s)")
+            if not calls:
+                outcome = "finished" if resp.status == "completed" else f"stopped ({resp.status})"
+                break
+            next_input = [toolset.execute(c, before_action=before_action, approve_safety_checks=approve_safety)
+                          for c in calls]
+    except ComputerUseError as e:
+        outcome = "rejected" if state["rejected"] else "error"
+        final = final or str(e)
+        io.say(f"Stopped: {e}" + (f" ({state['rejected']})" if state["rejected"] else ""))
+    except (KeyboardInterrupt, pyautogui.FailSafeException):
+        outcome = "aborted"
+        io.say("Aborted.")
+    finally:
+        toolset.close()
+    return outcome, final, stats

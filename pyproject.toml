@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "macpilot"
+dynamic = ["version"]
+description = "A macOS agent that tries rules, saved recipes, CLI/AppleScript/accessibility, and only then screenshots."
+readme = "README.md"
+requires-python = ">=3.10"
+classifiers = [
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "openai",
+    "python-dotenv",
+    "mss",
+    "pyautogui",
+    "pillow",
+    "pyobjc-framework-ApplicationServices",
+    "pyobjc-framework-Cocoa",
+]
+
+[project.optional-dependencies]
+claude = ["anthropic"]
+remote = ["qrcode"]  # QR code for pairing in the terminal; the server itself needs nothing extra
+dev = ["ruff"]
+
+[project.scripts]
+macpilot = "macpilot.cli:main"
+macpilot-report = "macpilot.report:main"
+
+[tool.setuptools]
+packages = ["macpilot", "macpilot.remote"]
+
+[tool.setuptools.package-data]
+"macpilot.remote" = ["static/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "macpilot.__version__" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]  # model prompts are long lines on purpose
+
+[tool.ruff.lint.isort]
+known-first-party = ["macpilot"]

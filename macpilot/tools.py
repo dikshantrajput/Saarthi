@@ -1,0 +1,206 @@
+"""The planner's tools: JSON schemas, the prompt that ranks them, and how each one runs."""
+
+from __future__ import annotations
+
+import time
+
+from macpilot import overlay_client as fx
+from macpilot.keyboard import press_combo, type_text
+from macpilot.macos import (
+    HOME,
+    app_dictionary,
+    find_files,
+    list_shortcuts,
+    media_key,
+    open_app,
+    open_url,
+    osascript,
+    sh,
+)
+from macpilot.safety import risk_reason
+
+
+def fn(name: str, description: str, props: dict) -> dict:
+    return {"type": "function", "name": name, "description": description, "strict": True,
+            "parameters": {"type": "object", "properties": props, "required": list(props),
+                           "additionalProperties": False}}
+
+
+NSTR = {"type": ["string", "null"]}
+TOOLS = [
+    # one-shot, no UI
+    fn("run_shell", "Run a zsh command (cwd = home) and get its output. Prefer this for anything a CLI can do: "
+       "files (mdfind, ls, mkdir, cp), system (pmset, networksetup, defaults read), media (ffmpeg), "
+       "clipboard (pbcopy/pbpaste), apps (open -a). Exit code 0 with no output means success.",
+       {"command": {"type": "string"}}),
+    fn("run_applescript", "Run AppleScript via osascript and return its output. Best for scriptable apps "
+       "(Notes, Mail, Calendar, Reminders, Finder, Music, Spotify, Safari, Chrome, System Events). "
+       "Check app_dictionary first if unsure of the exact commands.",
+       {"script": {"type": "string"}}),
+    fn("app_dictionary", "Read-only. Show an app's AppleScript dictionary (commands, classes, properties). "
+       "Use query to filter, e.g. app='Notes', query='note'.",
+       {"app": {"type": "string"}, "query": NSTR}),
+    fn("list_shortcuts", "Read-only. List the user's Shortcuts (Shortcuts app).", {}),
+    fn("run_shortcut", "Run one of the user's Shortcuts by exact name.", {"name": {"type": "string"}}),
+    fn("find_files", "Read-only. Find files in the home folder by name via Spotlight.", {"query": {"type": "string"}}),
+    fn("open_app", "Open or focus a macOS app by name.", {"name": {"type": "string"}}),
+    fn("open_url", "Open a URL or deep link (https://, x-apple.systempreferences:, spotify:, mailto:, ...). "
+       "Prefer direct/search URLs over clicking through a site.",
+       {"url": {"type": "string"}, "browser": {**NSTR, "description": "Safari/Chrome/... or null for default"}}),
+    # menus
+    fn("list_menus", "Read-only. List an app's menu-bar commands as paths with their keyboard shortcuts, "
+       "e.g. 'File > Export...   [cmd+shift+e]'. Use query to filter.",
+       {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "query": NSTR}),
+    fn("press_menu", "Click a menu-bar command by path, e.g. 'View > Show Sidebar'. Brings the app to front.",
+       {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "path": {"type": "string"}}),
+    # accessibility tree
+    fn("get_ui", "Read-only. List named, visible elements (buttons, links, fields, text) of an app's front window "
+       "from the accessibility tree, numbered [id]. Use query to filter. Call again after the UI changes.",
+       {"app": {**NSTR, "description": "app name, or null for the frontmost app"}, "query": NSTR}),
+    fn("press", "Press a button/link/checkbox/tab by its [id] from the last get_ui.", {"id": {"type": "integer"}}),
+    fn("highlight", "Draw a labelled box around an element [id] from the last get_ui, to show the user where "
+       "something is. Changes nothing. Use for 'show me / where is / highlight / point at' requests; call it "
+       "several times to mark several things.",
+       {"id": {"type": "integer"}, "note": {**NSTR, "description": "label text, or null to use the element's name"},
+        "seconds": {"type": ["number", "null"], "description": "how long to show it (default 8)"},
+        "color": {"type": ["string", "null"], "enum": ["orange", "green", "blue", "red", "purple", "yellow", None]}}),
+    fn("clear_highlights", "Remove all highlight boxes from the screen.", {}),
+    fn("fill", "Focus a text field by [id], replace its contents with text, optionally press Return.",
+       {"id": {"type": "integer"}, "text": {"type": "string"}, "submit": {"type": "boolean"}}),
+    # raw input
+    fn("key", "Press a key combo in the frontmost app, e.g. 'cmd+n', 'cmd+shift+t', 'return', 'escape'.",
+       {"combo": {"type": "string"}}),
+    fn("type_text", "Type text at the current keyboard focus.", {"text": {"type": "string"}}),
+    fn("media_key", "Press the keyboard's media key: pauses/resumes/skips whatever is playing (YouTube in any "
+       "browser, Spotify, Music). play_pause toggles. Prefer this over finding a Pause button.",
+       {"key": {"type": "string", "enum": ["play_pause", "next", "previous"]}}),
+    fn("wait", "Wait for something to finish loading.", {"seconds": {"type": "number"}}),
+    fn("done", "Finish the task. Send it in the SAME reply as your last action(s), not in a separate turn.",
+       {"summary": {"type": "string", "description": "one short sentence saying what you did"}}),
+    fn("use_screen", "Hand the task to the screenshot route. Only when no CLI/AppleScript/menu/accessibility route "
+       "works (canvas apps, games, custom-drawn UIs) or you're stuck after a few tries.",
+       {"reason": {"type": "string"},
+        "progress": {"type": "string", "description": "what is already done, so the screen agent continues from there"}}),
+]
+
+PLANNER_PROMPT = """You control a Mac with exact, deterministic tools. You cannot see the screen.
+
+Speed matters: every reply costs seconds. Each turn you get the current UI as a numbered list, so act on
+#ids directly (no need to call get_ui first). Put ALL the actions you are confident about in ONE reply,
+in order (e.g. fill, press, done); they run in sequence and stop at the first failure. End with done in
+the same reply as your last action: that is safe, because if any action fails, done is skipped and you
+get the error. Only wait for a result first when you need to read it (an id, a file name, text).
+
+Before touching any UI, ask yourself: can a command do this directly? Choose the first route that works:
+1. One-shot commands, no UI: run_shell (CLI), run_applescript (check app_dictionary if unsure),
+   run_shortcut (see list_shortcuts), open_url with a direct URL, search URL, or deep link.
+2. Menu-bar commands: list_menus (query to filter), then press_menu, or use the shortcut it shows with key.
+3. Accessibility tree: get_ui (query to filter), then press / fill by [id]. Ids only last until the next get_ui.
+4. key / type_text into the frontmost app.
+5. use_screen as the last resort.
+
+Useful deep links (may vary by macOS version; fall back to open_app "System Settings"):
+  x-apple.systempreferences:com.apple.wifi-settings-extension
+  x-apple.systempreferences:com.apple.BluetoothSettings
+  x-apple.systempreferences:com.apple.Displays-Settings.extension
+  x-apple.systempreferences:com.apple.Sound-Settings.extension
+  x-apple.systempreferences:com.apple.Appearance-Settings.extension
+  x-apple.systempreferences:com.apple.Notifications-Settings.extension
+  x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility
+  spotify:search:<query>   mailto:<addr>?subject=<s>   maps://?q=<place>   shortcuts://run-shortcut?name=<name>
+  Gmail draft (opens a filled compose window, does not send):
+    https://mail.google.com/mail/?view=cm&fs=1&to=<addr>&su=<url-encoded subject>&body=<url-encoded body>
+  Google Calendar event draft:
+    https://calendar.google.com/calendar/render?action=TEMPLATE&text=<title>&dates=<YYYYMMDDTHHMMSS>/<YYYYMMDDTHHMMSS>&details=<text>
+
+If the user asks to show, find, point at, or highlight something, don't click it: get_ui, then highlight
+(mark several items if asked). Then say in one sentence what you highlighted.
+
+Rules:
+- Check state with read-only commands when unsure, but don't re-verify obvious successes.
+- Never enter passwords, buy things, send messages/emails, or delete anything unless the task says so.
+- If a tool fails twice the same way, switch route instead of repeating it.
+- Pausing, resuming or skipping media (YouTube, Spotify, Music): media_key, nothing else.
+- Chrome blocks AppleScript "execute javascript" by default; don't use it.
+- Finish with the done tool (in the same reply as your last action). Don't ask the user questions."""
+
+
+READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "wait", "use_screen",
+             "highlight", "clear_highlights"}
+NO_ASK = READ_ONLY | {"open_app", "open_url", "media_key"}   # never prompt for these (unless risky)
+UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut"}
+QUIET = {"get_ui", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait"}  # no status pill
+BY_ELEMENT = {"press", "fill", "highlight"}  # take an [id] from the latest UI list
+
+
+def label_for(name: str, a: dict, ax) -> str:
+    args = ", ".join(f"{k}={v!r}" for k, v in a.items() if v is not None)
+    s = f"{name}({args})"
+    if name in ("press", "fill") and ax is not None and ax.label_of(int(a.get("id", -1))):
+        s += f"  -> {ax.label_of(int(a['id']))!r}"
+    return s
+
+
+def gate(io, name: str, a: dict, ax) -> tuple[bool, str | None]:
+    """Ask the person when needed. Risky calls always ask, even with --auto.
+    Returns (approved, reason); reason None means stop the whole run."""
+    label = label_for(name, a, ax)
+    risk = risk_reason(name, a, ax.label_of if ax is not None else None)
+    if risk or name not in NO_ASK:
+        approved, reason = io.confirm(label, risk)
+        if not approved:
+            return False, reason
+        if not risk and getattr(io, "auto", False):  # approved without a prompt: still show it
+            io.say(f"    {label}")
+    else:
+        io.say(f"    {label}")
+    return True, ""
+
+
+def execute_tool(name: str, a: dict, ax) -> tuple[bool, str]:
+    if name == "run_shell":
+        ok, out = sh(["/bin/zsh", "-c", a["command"]], timeout=60, cwd=HOME)
+        return ok, (out[:4000] or ("Success (no output)" if ok else "Failed (no output)"))
+    if name == "run_applescript":
+        ok, out = osascript(a["script"])
+        return ok, (out[:4000] or ("Success (no output)" if ok else "Failed (no output)"))
+    if name == "app_dictionary":
+        return True, app_dictionary(a["app"], a.get("query"))
+    if name == "list_shortcuts":
+        return True, list_shortcuts()
+    if name == "run_shortcut":
+        ok, out = sh(["shortcuts", "run", a["name"]], timeout=120)
+        return ok, (out[:2000] or ("Shortcut finished" if ok else "Shortcut failed"))
+    if name == "find_files":
+        return True, find_files(a["query"])
+    if name == "open_app":
+        return open_app(a["name"])
+    if name == "open_url":
+        return open_url(a["url"], a.get("browser"))
+    if name == "list_menus":
+        return True, ax.list_menus(a.get("app"), a.get("query"))
+    if name == "press_menu":
+        return True, ax.press_menu(a.get("app"), a["path"])
+    if name == "get_ui":
+        return True, ax.snapshot(a.get("app"), a.get("query"))
+    if name == "press":
+        return True, ax.press(int(a["id"]))
+    if name == "highlight":
+        return True, ax.highlight(int(a["id"]), a.get("note"), float(a.get("seconds") or 8), a.get("color") or "orange")
+    if name == "clear_highlights":
+        fx.clear()
+        return True, "cleared"
+    if name == "fill":
+        return True, ax.fill(int(a["id"]), a["text"], bool(a.get("submit")))
+    if name == "key":
+        press_combo(a["combo"])
+        return True, f"pressed {a['combo']}"
+    if name == "type_text":
+        type_text(a["text"])
+        return True, "typed"
+    if name == "media_key":
+        return media_key(a["key"])
+    if name == "wait":
+        time.sleep(min(float(a.get("seconds") or 1), 10))
+        return True, "waited"
+    return False, f"unknown tool {name}"

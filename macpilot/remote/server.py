@@ -1,0 +1,423 @@
+"""`macpilot serve`: control this Mac from your phone.
+
+The server only listens on 127.0.0.1. `--tailscale` publishes it over HTTPS on your tailnet
+(your own devices only, never the public internet) with `tailscale serve`. The phone pairs once
+with a one-time link; after that every request needs the session cookie.
+
+Defenses:
+- POSTs need a custom header plus a same-origin Origin, so other websites can't trigger them.
+- Risky actions always need a tap on the phone; no answer in time counts as "no".
+- There's one task at a time, a tasks-per-hour limit, and an audit log in runs/remote_audit.jsonl.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from macpilot import __version__
+from macpilot.remote import system
+from macpilot.remote.auth import COOKIE, SESSION_IDLE_TTL, Auth
+from macpilot.remote.session import EventBus, RemoteIO, Runner
+
+STATIC = Path(__file__).with_name("static")
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/manifest.json": ("manifest.json", "application/manifest+json"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+MAX_BODY = 16 * 1024
+LAN_SESSION_TTL = 12 * 3600  # phones paired over plain-HTTP LAN mode are logged out after 12 hours
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; connect-src 'self'; "
+                               "style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
+
+
+class App:
+    """Everything the request handler needs, in one place."""
+
+    def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, allow_users: set[str],
+                 live_view: bool, default_auto: bool, lan: bool = False):
+        self.runner, self.bus, self.auth = runner, bus, auth
+        self.runs_dir, self.allow_users = runs_dir, allow_users
+        self.live_view, self.default_auto = live_view, default_auto
+        self.lan = lan  # plain HTTP on the local network (testing only)
+        self._shot: tuple[float, bytes] = (0.0, b"")
+        self._shot_lock = threading.Lock()
+        self._audit_lock = threading.Lock()
+
+    def audit(self, event: str, **kw) -> None:
+        rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **kw}
+        with self._audit_lock:
+            self.runs_dir.mkdir(parents=True, exist_ok=True)
+            with (self.runs_dir / "remote_audit.jsonl").open("a") as f:
+                f.write(json.dumps(rec) + "\n")
+
+    def screenshot(self) -> bytes:
+        with self._shot_lock:  # at most ~1.5 captures a second, whatever the phone asks for
+            if time.time() - self._shot[0] > 0.7:
+                self._shot = (time.time(), system.screenshot_jpeg())
+            return self._shot[1]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "macpilot"
+    sys_version = ""
+    app: App  # set on the class by make_server
+
+    # ---- plumbing --------------------------------------------------------- #
+
+    def log_message(self, fmt, *args):  # keep the terminal for task output
+        pass
+
+    def _send(self, status: int, body: bytes = b"", ctype: str = "application/json",
+              headers: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in {**SECURITY_HEADERS, **(headers or {})}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status: int, data: dict, headers: dict | None = None) -> None:
+        self._send(status, json.dumps(data).encode(), headers=headers)
+
+    def _token(self) -> str | None:
+        c = SimpleCookie(self.headers.get("Cookie", ""))
+        return c[COOKIE].value if COOKIE in c else None
+
+    def _ts_user(self) -> str | None:
+        # Only `tailscale serve` sets this header. In LAN mode anyone on the Wi-Fi could fake it.
+        return None if self.app.lan else self.headers.get("Tailscale-User-Login")
+
+    def _client_ok(self) -> bool:
+        """LAN mode: only devices on private (home/office network) addresses may connect."""
+        if not self.app.lan or client_allowed_on_lan(self.client_address[0]):
+            return True
+        self.app.audit("denied", reason="not a private network address", ip=self.client_address[0])
+        self._json(403, {"error": "only devices on the local network may connect"})
+        return False
+
+    def _who(self) -> dict:
+        return {"ip": self.client_address[0], "user": self._ts_user()}
+
+    def _session(self) -> dict | None:
+        """The caller's session, or None (after sending 401/403)."""
+        if self.app.allow_users and self._ts_user() not in self.app.allow_users:
+            self.app.audit("denied", reason="tailscale user not allowed", **self._who())
+            self._json(403, {"error": "this Tailscale user is not allowed"})
+            return None
+        s = self.app.auth.check(self._token())
+        if s is not None and s.get("mode") == "lan":
+            # a LAN pairing travelled over plain HTTP: never valid outside LAN mode, and short-lived
+            if not self.app.lan or time.time() - s["created"] > LAN_SESSION_TTL:
+                s = None
+        if s is None:
+            self._json(401, {"error": "not paired"})
+        return s
+
+    def _secure(self) -> bool:
+        return self.headers.get("X-Forwarded-Proto", "") == "https" or \
+            self.headers.get("Host", "").split(":")[0].endswith(".ts.net")
+
+    def _same_origin_post(self) -> bool:
+        """Block cross-site requests: a custom header can't be sent cross-origin without a
+        CORS preflight (which we never allow), and the Origin must be this host."""
+        if self.headers.get("X-Macpilot") != "1":
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or urlparse(origin).netloc == self.headers.get("Host", "")
+
+    def _body(self) -> dict | None:
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        if n > MAX_BODY:
+            return None
+        try:
+            data = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    # ---- GET -------------------------------------------------------------- #
+
+    def do_GET(self):
+        if not self._client_ok():
+            return
+        url = urlparse(self.path)
+        if url.path in STATIC_FILES:
+            name, ctype = STATIC_FILES[url.path]
+            self._send(200, (STATIC / name).read_bytes(), ctype)
+            return
+        if url.path == "/pair":
+            return self._pair(parse_qs(url.query).get("code", [""])[0])
+        if url.path == "/api/state":
+            if self._session():
+                self._json(200, self._state())
+            return
+        if url.path == "/api/events":
+            if self._session():
+                since = parse_qs(url.query).get("since", ["0"])[0]
+                self._events(int(since) if since.isdigit() else 0)
+            return
+        if url.path == "/api/screen.jpg":
+            if not self._session():
+                return
+            if not self.app.live_view:
+                self._json(403, {"error": "live view is turned off (--no-live-view)"})
+                return
+            from macpilot.errors import SCREEN_PERMISSION_HELP, screen_recording_allowed
+            if not screen_recording_allowed():
+                self._json(403, {"error": SCREEN_PERMISSION_HELP})
+                return
+            try:
+                self._send(200, self.app.screenshot(), "image/jpeg")
+            except Exception as e:
+                self._json(500, {"error": f"screenshot failed: {e}"})
+            return
+        self._json(404, {"error": "not found"})
+
+    def _pair(self, code: str) -> None:
+        mode = "lan" if self.app.lan else "tailscale" if self._secure() else "local"
+        token = self.app.auth.redeem(code, self.headers.get("User-Agent", "?"), self._ts_user(), mode) \
+            if code else None
+        if token is None:
+            self.app.audit("pair_failed", **self._who())
+            self._send(403, b"<h1>Pairing link expired or already used.</h1>"
+                            b"<p>Press Enter in the macpilot terminal for a new one.</p>",
+                       "text/html; charset=utf-8")
+            return
+        self.app.audit("paired", device=self.headers.get("User-Agent", "?")[:120], **self._who())
+        cookie = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_IDLE_TTL}"
+        if self._secure():
+            cookie += "; Secure"
+        self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": cookie})
+
+    def _state(self) -> dict:
+        from macpilot.macos import frontmost_app, screen_locked
+        r = self.app.runner
+        return {"version": __version__, "running": r.running, "task": r.task, "last_id": self.app.bus.last_id,
+                "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
+                "default_auto": self.app.default_auto}
+
+    def _events(self, since: int) -> None:
+        """Server-sent events: the phone's EventSource reconnects by itself with Last-Event-ID."""
+        last = self.headers.get("Last-Event-ID")
+        if last and last.isdigit():
+            since = int(last)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            self.wfile.write(b"retry: 2000\n\n")
+            self.wfile.flush()
+            while True:
+                events = self.app.bus.since(since, timeout=15)
+                if not events:
+                    self.wfile.write(b": keep-alive\n\n")
+                for ev in events:
+                    since = ev["id"]
+                    self.wfile.write(f"id: {ev['id']}\ndata: {json.dumps(ev)}\n\n".encode())
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            return
+
+    # ---- POST ------------------------------------------------------------- #
+
+    def do_POST(self):
+        if not self._client_ok():
+            return
+        if not self._same_origin_post():
+            self._json(403, {"error": "cross-site request refused"})
+            return
+        session = self._session()
+        if session is None:
+            return
+        body = self._body()
+        if body is None:
+            self._json(400, {"error": "bad JSON body"})
+            return
+        path = urlparse(self.path).path
+        who = {**self._who(), "device": session["id"]}
+
+        if path == "/api/task":
+            task = str(body.get("task", ""))
+            opts = {"auto": bool(body.get("auto")), "dry_run": bool(body.get("dry_run"))}
+            err = self.app.runner.start(task, opts)
+            self.app.audit("task", task=task[:300], ok=err is None, error=err, **opts, **who)
+            self._json(409 if err else 200, {"error": err} if err else {"ok": True})
+        elif path == "/api/answer":
+            pending = str(body.get("pending", ""))
+            payload = {k: body[k] for k in ("approved", "reason", "verdict") if k in body}
+            ok = self.app.runner.answer(pending, payload)
+            self.app.audit("answer", pending=pending, **payload, ok=ok, **who)
+            self._json(200 if ok else 410, {"ok": ok} if ok else {"error": "that question is no longer open"})
+        elif path == "/api/stop":
+            ok = self.app.runner.stop()
+            self.app.audit("stop", ok=ok, **who)
+            self._json(200, {"ok": ok})
+        elif path == "/api/logout":
+            self.app.auth.revoke(self._token())
+            self.app.audit("logout", **who)
+            self._json(200, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
+        else:
+            self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+
+def client_allowed_on_lan(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return addr.is_private or addr.is_loopback
+
+
+def make_server(app: App, host: str, port: int) -> ThreadingHTTPServer:
+    handler = type("BoundHandler", (Handler,), {"app": app})
+    srv = ThreadingHTTPServer((host, port), handler)
+    srv.daemon_threads = True
+    return srv
+
+
+def make_task_args(task: str, opts: dict) -> argparse.Namespace:
+    """The same options the terminal command would get, defaults from the environment / .env."""
+    from macpilot.cli import build_parser
+    argv = [task] + (["--auto"] if opts.get("auto") else []) + (["--dry-run"] if opts.get("dry_run") else [])
+    return build_parser().parse_args(argv)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="macpilot serve", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("MACPILOT_PORT", "8765")))
+    ap.add_argument("--tailscale", action="store_true",
+                    help="publish over HTTPS on your tailnet with `tailscale serve` (needed for the phone)")
+    ap.add_argument("--lan", action="store_true",
+                    help="TESTING ONLY: plain HTTP on your Wi-Fi address, no Tailscale. Anyone on the same "
+                         "network can see the traffic; the phone's microphone won't work")
+    ap.add_argument("--allow-user", action="append", default=[],
+                    help="only this Tailscale login may connect (repeatable), e.g. you@gmail.com")
+    ap.add_argument("--approval-timeout", type=float, default=120, help="seconds before an unanswered approval = no")
+    ap.add_argument("--max-per-hour", type=int, default=30, help="max tasks started per hour")
+    ap.add_argument("--no-live-view", action="store_true", help="never send screenshots to the phone")
+    ap.add_argument("--auto", action="store_true", help="pre-tick 'auto-approve safe actions' on the phone")
+    ap.add_argument("--ntfy-url", default=os.environ.get("MACPILOT_NTFY_URL"),
+                    help="push alerts via ntfy, e.g. https://ntfy.sh/<long-random-topic> (env MACPILOT_NTFY_URL)")
+    ap.add_argument("--ntfy-details", action="store_true",
+                    help="include what needs approval in push alerts (the ntfy server can read them)")
+    ap.add_argument("--revoke-all", action="store_true", help="log out every paired device and exit")
+    return ap
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
+    auth = Auth()
+    if args.revoke_all:
+        print(f"Logged out {auth.revoke_all()} device(s).")
+        return
+
+    from macpilot.keyboard import accessibility_trusted
+    from macpilot.pipeline import run_task
+    if not accessibility_trusted():
+        print("WARNING: Accessibility permission is missing for this terminal app, so clicks and keys\n"
+              "won't work. System Settings > Privacy & Security > Accessibility.\n")
+
+    if args.lan and args.tailscale:
+        sys.exit("Choose one: --lan (plain HTTP on your Wi-Fi) or --tailscale (HTTPS, recommended).")
+    if args.lan and args.allow_user:
+        sys.exit("--allow-user needs --tailscale: on the LAN anyone could fake the Tailscale login header.")
+    bind_host = "127.0.0.1"
+    if args.lan:
+        bind_host = system.lan_ip()
+        if not bind_host:
+            sys.exit("Couldn't find this Mac's Wi-Fi/Ethernet address. Is it connected to a network?")
+    public = f"http://{bind_host}:{args.port}"
+    ts = None
+    if args.tailscale:
+        ts = system.tailscale_bin()
+        if not ts:
+            sys.exit("Tailscale isn't installed. Install it (App Store or tailscale.com/download) on this Mac\n"
+                     "and your phone, sign in to the same account on both, then run this again.")
+        name = system.tailscale_hostname(ts)
+        if not name:
+            sys.exit("Tailscale is installed but not connected. Open Tailscale and sign in, then retry.")
+
+    bus = EventBus()
+    runs_dir = Path(os.environ.get("MACPILOT_RUNS", "runs"))
+    click_url = None
+    if ts:
+        click_url = f"https://{name}/"
+    notify = system.make_notifier(args.ntfy_url, click_url, args.ntfy_details)
+    runner = Runner(bus, make_task_args, run_task,
+                    io_factory=lambda auto: RemoteIO(bus, auto, args.approval_timeout, notify=notify),
+                    keep_awake=system.display_awake, max_per_hour=args.max_per_hour)
+    app = App(runner, bus, auth, runs_dir, set(args.allow_user), not args.no_live_view, args.auto, lan=args.lan)
+    srv = make_server(app, bind_host, args.port)
+
+    if ts:
+        ok, msg = system.tailscale_serve(ts, args.port)
+        if not ok:
+            srv.server_close()
+            sys.exit(f"`tailscale serve` failed: {msg}\nIf HTTPS isn't enabled for your tailnet, turn on "
+                     "MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page), then retry.")
+        public = f"https://{name}"
+
+    awake = system.keep_system_awake()
+
+    def show_pairing() -> None:
+        url = f"{public}/pair?code={auth.new_pairing_code()}"
+        print(f"\nPair your phone (link works once, for 10 minutes):\n  {url}")
+        system.print_qr(url)
+
+    print(f"macpilot remote on {public}   ({len(auth.sessions)} paired device(s))")
+    if args.lan:
+        print("\n*** LAN TEST MODE: plain HTTP. Anyone on this Wi-Fi can read what the phone sends and\n"
+              "*** receives, including the login cookie. Use it at home only; LAN logins expire in 12 hours.\n"
+              "*** The phone must be on the same Wi-Fi. If macOS asks to allow incoming connections, allow.\n"
+              "*** The microphone button needs HTTPS: use the keyboard's dictation key instead.")
+    elif not ts:
+        print("Local only. For your phone: `macpilot serve --tailscale` (or `--lan` to test on your Wi-Fi).")
+    show_pairing()
+    print("\nPress Enter for a new pairing link, Ctrl+C to stop the server.\n")
+
+    def stdin_loop() -> None:
+        for _ in sys.stdin:
+            show_pairing()
+    threading.Thread(target=stdin_loop, daemon=True).start()
+
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down.")
+    finally:
+        runner.stop()
+        srv.server_close()
+        if ts:
+            system.tailscale_unserve(ts)
+        if awake:
+            awake.terminate()
