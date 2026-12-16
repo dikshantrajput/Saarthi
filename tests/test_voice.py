@@ -145,6 +145,15 @@ class Words(unittest.TestCase):
         self.assertEqual(voice.command("stop the music", running=True), "stop")   # stopping is always safe
         self.assertEqual(voice.command("stop the music", running=False), "")      # ...but idle, it's a task
 
+    def test_what_gpt_transcribe_actually_wrote(self):
+        """Outputs seen from the real API (scripts/voice_check.py, Dec 2026): Devanagari with a danda,
+        and spelling variants (रूको with a long u)."""
+        self.assertEqual(voice.command("रूको।", running=True), "stop")
+        self.assertEqual(voice.command("हाँ।", running=True), "yes")
+        self.assertEqual(voice.command("हां", running=True), "yes")
+        self.assertEqual(voice.command("नहि", running=True), "no")
+        self.assertEqual(voice.command("Notes में एक नोट बनाओ groceries नाम का।", running=False), "")
+
     def test_hinglish_tasks_are_not_commands(self):
         for s in ["notes kholo", "Rahul ko report.pdf mail kar do", "WhatsApp pe Mummy ko haan bol do",
                   "volume 30 kar do", "नोट्स खोलो", "no wifi? turn it on", "yes bank ka app kholo"]:

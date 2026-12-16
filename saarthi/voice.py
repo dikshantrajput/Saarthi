@@ -145,29 +145,35 @@ YES = {"yes", "yeah", "yep", "yup", "ok", "okay", "sure", "allow", "allow it", "
        "kar do", "karo", "chalo", "haan kar do", "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "हाँ जी",
        "हां जी", "ठीक है", "कर दो", "हाँ कर दो"}
 NO = {"no", "nope", "nah", "don't", "dont", "do not", "deny", "no thanks", "nahi", "nahin", "na", "mat",
-      "mat karo", "rehne do", "nahi karna", "नहीं", "ना", "मत", "मत करो", "रहने दो"}
+      "mat karo", "rehne do", "nahi karna", "नहीं", "नही", "ना", "मत", "मत करो", "रहने दो"}
 STOP = {"stop", "stop it", "stop the task", "stop that", "halt", "abort", "cancel", "ruko", "ruk jao", "bas",
         "bas karo", "band karo", "रुको", "रुक जाओ", "बस", "बस करो", "बंद करो"}
 STOP_FIRST = {"stop", "halt", "abort", "ruko", "रुको"}  # "stop the music" while a task runs still stops it
+# Transcripts spell Hindi words either way ("रूको" / "रुको", "हां" / "हाँ"): match on one spelling.
+_DEVANAGARI_VARIANTS = str.maketrans({"ू": "ु", "ी": "ि", "ँ": "ं", "ऊ": "उ", "ई": "इ"})
 _PUNCT = re.compile(r"[.,!?;:\"'“”‘’()\[\]\-–—।…]")
 _FILLER = re.compile(r"^(hey |ok |okay )?(saarthi|sarthi|सारथी)\s+|\s+(please|plz)$|^please\s+")
 
 
 def normalize(text: str) -> str:
-    s = _PUNCT.sub(" ", (text or "").lower())
+    s = _PUNCT.sub(" ", (text or "").lower().translate(_DEVANAGARI_VARIANTS))
     s = re.sub(r"\s+", " ", s).strip()
     return _FILLER.sub("", s).strip()
+
+
+_YES, _NO, _STOP = ({normalize(w) for w in ws} for ws in (YES, NO, STOP))
+_STOP_FIRST = {normalize(w) for w in STOP_FIRST}
 
 
 def command(text: str, running: bool) -> str:
     """'yes', 'no', 'stop' or '' (not a command: a task, or nothing). Only a whole, short
     utterance counts, so "notes kholo" is a task, not a "no"."""
     s = normalize(text)
-    if s in STOP or (running and s.split(" ", 1)[0] in STOP_FIRST):
+    if s in _STOP or (running and s.split(" ", 1)[0] in _STOP_FIRST):
         return "stop"
-    if s in YES:
+    if s in _YES:
         return "yes"
-    if s in NO:
+    if s in _NO:
         return "no"
     return ""
 
