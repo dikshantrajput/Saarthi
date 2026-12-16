@@ -15,6 +15,8 @@ page lists what can go wrong, what you'll see, and how it's handled.
 | A model call **hangs** | Each call is limited to 90 s (`SAARTHI_API_TIMEOUT`), and then retried. |
 | **Screen Recording** permission is missing | The screen route doesn't start. It would only see the wallpaper and click blindly. |
 | **Accessibility** permission is missing | Saarthi exits with the steps to fix it. Without it, macOS silently ignores clicks and keys. |
+| **Accessibility** permission is **stale** (listed as on, but macOS refuses every call, e.g. after an ad-hoc rebuild of the app) | The startup check really reads the front app's windows, not just `AXIsProcessTrusted`. A refused call (`kAXErrorAPIDisabled`, or `kAXErrorCannotComplete` from Finder too) ends the task with the re-add message below, in the Mac app and on the phone. It is never reported as "has no open window". |
+| An element **went stale** while the page re-rendered (Gmail loading its inbox) | `press`/`fill` look it up again once by the same name and role. With exactly one match they act on it and say so; otherwise the model gets the error. |
 | You **reject** an action | With a reason, the model gets the reason and tries another way. With no reason, the task stops. |
 | **Ctrl+C**, phone **STOP**, or the mouse slammed into a **screen corner** | The task stops before its next action, and the run is saved as "aborted". |
 | The **overlay** can't start | Ignored: the agent works without the trail and highlights. |
@@ -40,6 +42,7 @@ Every run ends with an **outcome** in `runs/results.jsonl` and `saarthi-report`:
 |---|---|
 | `zsh: command not found: saarthi` | `source .venv/bin/activate` in the project folder, or run `.venv/bin/saarthi` |
 | `Accessibility permission is missing ...` | System Settings → Privacy & Security → Accessibility: turn on your terminal app (or VS Code), then quit and reopen it |
+| `Saarthi lost Accessibility permission (it is missing or stale ...)` (the Mac app) / `Accessibility permission is missing or stale for the app running saarthi` (terminal) | The entry in System Settings no longer matches this copy of the app. Open System Settings → Privacy & Security → Accessibility, remove Saarthi (or your terminal app) with the minus button, add it again, and reopen it. In the Mac app, Setup & permissions → **Reset** does the removal for you. |
 | `Screen Recording permission is missing ...` | System Settings → Privacy & Security → Screen & System Audio Recording: same as above |
 | Clicks do nothing, no error | Same Accessibility fix. If you run from VS Code, permissions can be lost when it runs from a temporary location; move VS Code to /Applications. |
 
@@ -70,6 +73,10 @@ Every run ends with an **outcome** in `runs/results.jsonl` and `saarthi-report`:
 | `the screen is locked: ...` | Screenshots and clicks can't reach apps while locked; the screen route is skipped |
 | `(Frontmost app is Terminal ... not shown)` | The agent never reads its own terminal; it opens the target app first |
 | `No running app matching 'X'` | The model asked about an app that isn't open; it will open it |
+| `X has no open window.` | The app really has zero windows (permission problems get their own message) |
+| `X isn't answering accessibility requests right now` | That one app is busy (other apps still answer); try again in a moment |
+| `(partial list: ran out of time or elements ...)` | `get_ui` stopped at its budget (6000 elements, 4 s); the model narrows it with a query |
+| `No looks left: this task already used 3` | The planner's screenshot budget is spent; it continues with accessibility or hands over to the screen route |
 
 ### Remote control
 

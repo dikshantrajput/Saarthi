@@ -7,10 +7,20 @@ Screenshots and mouse clicks are the last resort, not the default.
 |---|---|---|---|
 | 1. rules | fixed phrases → `open`, AppleScript, `pmset` | no | milliseconds |
 | 2. recipes | replays a run you confirmed worked | no | about a second |
-| 3. planner | shell, AppleScript, Shortcuts, deep links, menu bar, accessibility tree | yes, no screenshots | 5–15 s |
+| 3. planner | shell, AppleScript, Shortcuts, deep links, menu bar, accessibility tree; at most 3 single looks at the screen | yes, screenshots only when stuck | 5–30 s |
 | 4. screen | screenshots plus mouse and keyboard (OpenAI or Claude computer use) | yes | 30 s or more |
 
 Each route hands over to the next only when it can't do the job.
+
+Inside the planner, accessibility comes first. In browsers and Electron apps `get_ui` lists the
+page, not the browser around it, and its first line is the focused element
+(`focus: [1] textarea 'Message Body'`), so after pressing Reply or Compose the planner types
+straight into the box. When accessibility really can't see a target (a canvas, an odd custom
+widget), the planner uses `look`: one screenshot of the front window, sent to the same model as an
+image. Then it uses `click_at` on a point of that image and goes back to accessibility. A task
+gets at most 3 looks, and they count as screenshots in the receipt. Handing the whole task to the
+screen route (`use_screen`) is the last resort: after 3 looks, or for tasks that are visual by
+nature (drawing, games).
 
 ## Install
 
@@ -263,8 +273,14 @@ answer again.
 - An element list is sent again only after something changed, and only if it differs from the last one.
 - It runs at low reasoning effort by default (`--effort` to change), since most planner steps are
   simple tool choices.
-- Reading content goes through `read_text` (plain text, no ids, capped at 6000 characters by default);
-  `get_ui` element lists are only for finding things to click.
+- Reading content goes through `read_text` (plain text, no ids, 4000 characters by default, at most
+  8000); `get_ui` element lists are only for finding things to click.
+- The planner sends the conversation itself instead of keeping it on the server, so older bulky
+  outputs shrink. The newest page text and UI list stay whole. Older ones keep their first 300
+  characters ("trimmed; read again if needed"), and older screenshots aren't sent again. On a replay
+  of a Gmail reply task this halved the conversation tokens (`python scripts/replay_run.py`).
+- An element that went stale while a page re-rendered is found again by its name and role, once,
+  inside `press`/`fill`. That saves the model a round trip.
 
 ## Project layout
 
@@ -288,7 +304,8 @@ saarthi/
   live.py           live voice: the Realtime session, tool calls, engine notes, one call, cost and cap
   narrator.py       what's said while a task runs: acknowledgement, milestones, findings, final line
   keyboard.py       key names, typing, Accessibility permission check
-  screen.py         capture and coordinate mapping
+  screen.py         capture and coordinate mapping, scroll clamp, the don't-retype check
+  look.py           the planner's look (one screenshot) and click_at
   console.py        terminal I/O (swap it out for a remote front end)
   runlog.py         run logs and results.jsonl
   report.py         saarthi-report
