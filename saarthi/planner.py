@@ -41,6 +41,19 @@ NO_ANSWER_WARNING = "[planner] warning: the task asks for information, but the m
 
 def asks_for_information(task: str) -> bool:
     return bool(_QUESTION.search((task or "").strip()))
+
+
+FOLLOWUP_MAX_WORDS = 15
+
+
+def clean_followup(text, task) -> tuple[str, str | None]:
+    """done's followup and followup_task, checked: one sentence of at most FOLLOWUP_MAX_WORDS
+    words (a longer one is chatter, so it's dropped, not cut), and a task only for an offer."""
+    t = " ".join(text.split()) if isinstance(text, str) else ""
+    if not t or len(t.split()) > FOLLOWUP_MAX_WORDS:
+        return "", None
+    job = " ".join(task.split())[:300] if isinstance(task, str) and task.strip() else None
+    return t, (job if t.endswith("?") else None)
 # What a recipe replays: anything that acts. Lookups are only for the model's benefit.
 RECORDED = {"run_shell", "run_applescript", "run_shortcut", "open_app", "open_url", "press_menu",
             "press", "fill", "key", "type_text", "wait", "highlight", "clear_highlights", "media_key"}
@@ -79,7 +92,7 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
         ax = AX()
     io = io or ConsoleIO(args.auto)
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
-                       answer="", warnings=[], tells=0, tell_only_turns=0)
+                       answer="", followup="", followup_task=None, warnings=[], tells=0, tell_only_turns=0)
 
     last_ui = ui_context(ax)
     context = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
@@ -144,6 +157,7 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None) -> tuple[st
                 final = a.get("summary", "") or final
                 answer = (a.get("answer") or "").strip() if isinstance(a.get("answer"), str) else ""
                 stats["answer"] = answer[:8000]
+                stats["followup"], stats["followup_task"] = clean_followup(a.get("followup"), a.get("followup_task"))
                 outputs.append(_out(c.call_id, "ok"))
                 stop = ("finished", final)
                 io.say(f"    done: {final}")

@@ -30,6 +30,17 @@ def fn(name: str, description: str, props: dict) -> dict:
 NSTR = {"type": ["string", "null"]}
 # A short sentence for the approval card and for speaking it aloud (intents.py). Only on the calls a
 # template can't describe; the rest get templates. Few words: it is written on every such call.
+# What done's summary is: the line said to the person at the end. A person at the Mac sees the
+# result; they want to hear about what they asked for, not the route taken to it.
+SUMMARY_RULE = ("Spoken to the user. Talk about what they wanted, not what you did. Never name apps, browsers, "
+                "sites, menus or clicks unless the user named them. At most 8 words. Warm, natural, varied.")
+# The one useful thing after a task (narrator.py speaks it after the result, with a pause).
+FOLLOWUP_RULE = ("Optional, usually null. One sentence, at most 15 words, said after the result, only when it "
+                 "clearly helps: an offer of the natural next step (\"Want me to open his latest game?\"), or a "
+                 "fact that matters for what they asked (\"He's been world number one since 2011.\"). Facts only "
+                 "if they're on the page you read, or stable, well known and certain; otherwise offer a next step "
+                 "or leave it null. null for routine tasks (volume, dark mode, opening apps, media), and never "
+                 "about their private data beyond what they asked to see.")
 READ_TEXT_CHARS = 6000  # default cap of read_text; the model can ask for less or more (up to 20000)
 INTENT = {"type": "string", "description": "what this does for the user, under 12 plain words, no code, "
           "e.g. 'Send the email to Rahul with report.pdf attached'"}
@@ -91,14 +102,19 @@ TOOLS = [
     fn("wait", "Wait for something to finish loading.", {"seconds": {"type": "number"}}),
     fn("tell_user", "Tell the person something while you work. ONLY in the same reply as other actions, never on "
        "its own (that would cost a whole extra turn). Only for tasks longer than a couple of steps. "
-       "kind milestone: a new phase starts (opening Gmail, found 3 unread). kind finding: part of what they asked "
-       "for, as soon as you know it, one short sentence (\"First one's from Amagi, about a postal ballot\").",
+       "kind milestone: progress toward what they want, in their terms (\"Getting your inbox\", \"Found 3 "
+       "unread\"), never the app, site or click. kind finding: part of what they asked for, as soon as you know "
+       "it, one short sentence (\"First one's from Amagi, about a postal ballot\").",
        {"text": {"type": "string", "description": "under 12 plain words, spoken aloud"},
         "kind": {"type": "string", "enum": ["milestone", "finding"]}}),
     fn("done", "Finish the task. Send it in the SAME reply as your last action(s), not in a separate turn.",
-       {"summary": {"type": "string", "description": "one short sentence saying what you did"},
+       {"summary": {"type": "string", "description": SUMMARY_RULE},
         "answer": {**NSTR, "description": "when the task asks for information: the information itself, in short "
-                   "markdown (a list, one line per item). null when the task only does something."}}),
+                   "markdown (a list, one line per item). null when the task only does something."},
+        "followup": {**NSTR, "description": FOLLOWUP_RULE},
+        "followup_task": {**NSTR, "description": "when followup offers a next step: that task as the user would "
+                          "ask it, standing on its own, with names instead of pronouns (\"Open Magnus Carlsen's "
+                          "latest game on chess.com\"). null otherwise."}}),
     fn("use_screen", "Hand the task to the screenshot route. Only when no CLI/AppleScript/menu/accessibility route "
        "works (canvas apps, games, custom-drawn UIs) or you're stuck after a few tries.",
        {"reason": {"type": "string"},
@@ -142,8 +158,24 @@ If the user asks to show, point at, or highlight something, don't click it: get_
 
 Questions ("tell me", "what is", "how many", "summarize", "find", "check", "read", "list"): the task is not
 finished until you have answered it. Put the information itself in done's `answer`, in short markdown:
-one line per item, most important first, e.g. for emails "- **Sender**: Subject. One-line gist". The
-`summary` stays one sentence about what you did. For tasks that only do something, answer is null.
+one line per item, most important first, e.g. for emails "- **Sender**: Subject. One-line gist". For
+tasks that only do something, answer is null.
+
+done's `summary` is said aloud to the user, who usually sees the screen. Talk about what they wanted,
+not what you did: no apps, browsers, sites, URLs, menus or clicks unless they named them. At most 8
+words, warm and natural, a little different each time. Examples (good / bad):
+  search for Magnus Carlsen:     "Here's Magnus Carlsen."  /  "Opened Chrome and searched for Magnus Carlsen."
+  make a note called Groceries:  "Your Groceries note is ready."  /  "Opened Notes and created a new note."
+  read my unread emails:         "You've got three new ones."  /  "I opened Gmail and read your inbox."
+  turn on Wi-Fi:                 "Wi-Fi's back on."  /  "Clicked the Wi-Fi toggle in System Settings."
+
+done's `followup` is rare: one short sentence after the result, only when it clearly helps. Either the
+obvious next step as an offer ("Want me to open his latest game?", "Should I reply to the second
+one?", with `followup_task` the task to run if they say yes), or one fact that matters for what they
+asked ("He's been world number one since 2011."), only when it's on the page you read or stable, well
+known and certain. null for routine tasks (volume, dark mode, opening apps, media) and for anything
+about their private data beyond what they asked to see. If the user said they had a few things for you
+but named only this one, followup is "What's next?" (followup_task null).
 
 Reading: use read_text for pages, emails and documents (it returns the text in reading order), not
 get_ui; get_ui is for finding things to click. A list view (inbox, search results, a folder) often holds
@@ -153,10 +185,11 @@ wait about 2 seconds and read_text in the same reply. Scriptable apps (Mail, Not
 can usually answer with one run_applescript, with no UI at all.
 
 Talking while you work: tasks longer than a couple of steps feel slow in silence. In the SAME reply as
-your next actions (never on its own), add tell_user: a milestone when a new phase starts ("Opening
-Gmail", "Found 3 unread"), and a finding as soon as you know part of the answer, one short sentence
-("First one's from Amagi, about a postal ballot"), e.g. tell the first email's gist in the reply that
-opens the second. Under 12 words. None for short tasks; never narrate single clicks.
+your next actions (never on its own), add tell_user: a milestone when you get closer to what they want,
+in their terms ("Getting your inbox", "Found 3 unread"; not "Opening Gmail in Chrome"), and a finding
+as soon as you know part of the answer, one short sentence ("First one's from Amagi, about a postal
+ballot"), e.g. tell the first email's gist in the reply that opens the second. Under 12 words. None for
+short tasks; never narrate single clicks, apps or pages.
 
 Rules:
 - Check state with read-only commands when unsure, but don't re-verify obvious successes.
@@ -166,7 +199,7 @@ Rules:
 - Chrome blocks AppleScript "execute javascript" by default; don't use it.
 - Finish with the done tool (in the same reply as your last action). Don't ask the user questions.
 - Chat ("hey", "thanks", "what can you do?") and questions you can answer without the Mac: no actions,
-  just done, with the reply in `answer` (short) and a few words in `summary`.
+  just done, with the reply in `answer` (short) and a few words in `summary`. No followup.
 - `intent` is read to the user when they approve the step: say what it achieves in their terms
   ("Move report.pdf to the Trash", "Send the email to Rahul"), never the command itself."""
 

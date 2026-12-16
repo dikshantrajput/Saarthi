@@ -201,7 +201,7 @@ def handle_utterance(runner, text: str) -> dict:
     if cmd in ("yes", "no"):
         ask = runner.open_confirm()
         if ask is None:
-            return _r("ignored", text, "There's no question to answer.")
+            return _offer_answer(runner, text, cmd == "yes")
         err = runner.try_answer(ask["pending"], {"approved": cmd == "yes", "via": "voice"})
         if err:
             return _r("refused", text, err, err)
@@ -211,6 +211,22 @@ def handle_utterance(runner, text: str) -> dict:
     if running:
         return _r("ignored", text, "A task is running. Say “stop” to stop it.")
     return _r("task", text, "")
+
+
+def _offer_answer(runner, text: str, yes: bool) -> dict:
+    """ "yes" or "no" with no approval open: the answer to the follow-up offer just made ("Want
+    me to open his latest game?"). A yes becomes the offered task, as if the person had said it:
+    the front end shows it, then runs it like any other, with the usual approvals. Nothing runs
+    that wasn't offered and accepted."""
+    offer = runner.pending_offer() if hasattr(runner, "pending_offer") else None
+    if offer is None:
+        return _r("ignored", text, "There's no question to answer.")
+    runner.offer = None  # answered: a second "yes" does nothing
+    if not yes:
+        return _r("ignored", text, "Okay, not that.", "Okay.")
+    if not offer.get("task"):  # "What's next?": a yes says nothing about what
+        return _r("ignored", text, "Say what you'd like next.", "Sure, what next?")
+    return _r("task", offer["task"], f"Accepted: {offer['text']}")
 
 
 def _r(action: str, text: str, detail: str, spoken: str = "") -> dict:
@@ -283,13 +299,42 @@ def spoken_confirm(intent: str, risk: str) -> str:
     return f"{intent} Say yes or no."
 
 
-def spoken_end(summary: dict) -> str:
-    """The result of a task in one sentence. Never the log."""
+# Words about how a task was done, not what it got: never said unless the person used them too.
+MECHANICS = re.compile(
+    r"\b(?:google\s+chrome|chrome|safari|firefox|arc|brave|edge|browser|tab|window|url|link|https?|www|"
+    r"menu|button|click(?:ed|ing)?|press(?:ed|ing)?|typed|scroll(?:ed|ing)?|applescript|shell|terminal|command|"
+    r"screenshot|finder|system\s+settings|system\s+preferences|gmail|google\s+calendar|google|youtube|"
+    r"spotify|apple\s+music|notes\s+app|mail\s+app)\b|\w+\.(?:com|org|net|in|io)\b", re.I)
+
+
+def mentions_mechanics(text: str, task: str = "", names=()) -> bool:
+    """Does a line name an app, site, URL or click that the person didn't name themselves?
+    names: apps and sites the task worked in (Gmail, Notes...), checked the same way."""
+    asked = (task or "").lower()
+    low = (text or "").lower()
+    for m in MECHANICS.finditer(low):
+        if m.group(0) not in asked:
+            return True
+    for n in names or ():
+        n = (n or "").strip().lower()
+        if len(n) > 2 and re.search(r"\b" + re.escape(n) + r"\b", low) and n not in asked:
+            return True
+    return False
+
+
+def spoken_end(summary: dict, task: str = "", names=()) -> str:
+    """The result of a task in one sentence, about what the person wanted. Never the log, and
+    never the app, site or click it took (unless they named it): a summary that does falls back
+    to "Done." (the screen shows the full one)."""
     outcome = summary.get("outcome") or ""
     text = first_sentence(summary.get("final_text") or "")
     route = summary.get("route") or ""
     if outcome == "finished":
-        if route == "recipe" or not text:
+        if summary.get("say"):  # a rule's own line ("Here's Magnus Carlsen.")
+            return summary["say"]
+        if route in ("recipe", "rules") or not text:
+            return "Done."
+        if mentions_mechanics(text, task or summary.get("task") or "", names):
             return "Done."
         return text
     if outcome in ("stopped", "aborted"):

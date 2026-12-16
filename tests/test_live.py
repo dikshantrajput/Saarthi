@@ -238,6 +238,18 @@ class HubTests(unittest.TestCase):
         self.assertIn("Opening Gmail.", notes[0]["text"])
         self.assertIn("one short sentence", notes[1]["text"])
 
+    def test_the_end_note_offers_the_followup_and_what_yes_runs(self):
+        note = live.note_for({"type": "task_end", "task": "search for Magnus Carlsen", "spoken": "Here's Magnus Carlsen.",
+                              "summary": {"outcome": "finished"},
+                              "followup": {"text": "Want me to open his latest game?",
+                                           "task": "Open Magnus Carlsen's latest game", "offer": True}})
+        self.assertIn("offer: \"Want me to open his latest game?\"", note["text"])
+        self.assertIn("call run_task with: \"Open Magnus Carlsen's latest game\"", note["text"])
+        fact = live.note_for({"type": "task_end", "task": "t", "summary": {"outcome": "finished"},
+                              "followup": {"text": "He's been number one since 2011.", "task": None, "offer": False}})
+        self.assertIn("add: \"He's been number one since 2011.\"", fact["text"])
+        self.assertNotIn("run_task", fact["text"])
+
     def test_the_end_note_doesnt_repeat_findings(self):
         note = live.note_for({"type": "task_end", "task": "t", "said_findings": ["a", "b", "c"],
                               "summary": {"outcome": "finished", "answer": "- one\n- two\n- three"}})

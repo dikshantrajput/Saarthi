@@ -12,13 +12,19 @@ EMAILS = ("- **Amagi**: Postal ballot notice. Vote by Friday.\n"
           "- **Priya Shah**: Dinner on Friday? Asks if 8 pm works.")
 
 
+class OnItFirst:
+    """A stand-in for random: "On it." when it may be picked, else the first choice."""
+    def choice(self, xs):
+        return "On it." if "On it." in xs else xs[0]
+
+
 class Base(unittest.TestCase):
     level = "normal"
 
     def setUp(self):
         self.now = [1000.0]
         self.bus = EventBus()
-        self.n = Narrator(self.bus, clock=lambda: self.now[0], level=self.level, watch=False)
+        self.n = Narrator(self.bus, clock=lambda: self.now[0], level=self.level, watch=False, rng=OnItFirst())
 
     def at(self, secs: float) -> None:
         """Move the clock to `secs` after the task started, and let the narrator look at it."""
@@ -78,8 +84,7 @@ class Throttle(Base):
                  summary={"outcome": "finished", "answer": EMAILS, "actions": 6, "model_calls": 5, "wall_secs": 70},
                  said_findings=self.n.said_findings())
         self.assertEqual(self.said(), [
-            (0, "ack", "On it."),
-            (6, "milestone", "Opening your unread emails in Gmail."),
+            (0, "ack", "On it."),          # the step "Opening your unread emails in Gmail" is shown, never said
             (16, "milestone", "Found 3 unread."),
             (28, "finding", "First one's from Amagi, about a postal ballot."),
             (31, "long", narrator.LONG_LINE),  # 3 s after the finding
@@ -91,12 +96,12 @@ class Throttle(Base):
     def test_at_most_one_milestone_per_gap_and_the_newer_one_wins(self):
         self.start()
         self.at(7)
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")
         self.pub(8, "tell", kind="milestone", text="Found 3 unread")       # within the gap: waits
         self.pub(12, "tell", kind="milestone", text="Opening the first one")  # replaces the waiting one
         for s in range(12, 18):
             self.at(s)
-        self.assertEqual(self.said("milestone"), [(7, "milestone", "Opening Gmail."),
+        self.assertEqual(self.said("milestone"), [(7, "milestone", "Getting your inbox."),
                                                   (17, "milestone", "Opening the first one.")])
 
     def test_a_milestone_that_waited_too_long_is_dropped(self):
@@ -112,24 +117,43 @@ class Throttle(Base):
 
     def test_findings_beat_milestones(self):
         self.start()
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")       # said
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")       # said
         self.pub(8, "tell", kind="finding", text="First one's from Amagi")  # waits 3 s, not 10
         self.pub(9, "tell", kind="milestone", text="Opening the next one")  # can't push the finding out
         for s in range(9, 12):
             self.at(s)
-        self.assertEqual(self.said()[1:], [(7, "milestone", "Opening Gmail."),
+        self.assertEqual(self.said()[1:], [(7, "milestone", "Getting your inbox."),
                                            (10, "finding", "First one's from Amagi.")])
 
-    def test_steps_speak_only_when_nothing_was_said_for_a_while(self):
-        self.start()
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")
-        self.pub(9, "step", n=1, text="Reading the text in Chrome", state="run", phase=True)  # too soon: ignored
-        self.pub(9.5, "step", n=1, text="", state="ok")
-        self.pub(12, "step", n=2, text="Pressing “Next”", state="run")  # not a new phase: never
+    def test_steps_are_never_said(self):
+        """Per-step lines are how, not what: in the step list only, however long the silence."""
+        self.pub(0, "task_start", task="search for Magnus Carlsen", via="voice")
+        self.pub(1, "step", n=1, text="Opening google.com in Google Chrome", state="run", app="Google Chrome",
+                 phase=True)
+        self.pub(1.5, "step", n=1, text="", state="ok")
+        self.pub(12, "step", n=2, text="Reading the text in Chrome", state="run", phase=True)
         self.pub(12.5, "step", n=2, text="", state="ok")
+        self.pub(25, "step", n=3, text="Pressing “Next”", state="run", phase=True)
         for s in range(12, 30):
             self.at(s)
-        self.assertEqual(self.said("milestone"), [(7, "milestone", "Opening Gmail.")])
+        self.assertEqual([k for _, k, _ in self.said()], ["ack"])
+
+    def test_a_milestone_naming_an_app_they_did_not_name_is_shown_not_said(self):
+        self.pub(0, "task_start", task="read my unread emails", via="voice")
+        self.pub(1, "step", n=1, text="Opening your unread emails", state="run", app="Gmail")
+        self.pub(7, "tell", kind="milestone", text="Opening Gmail in Chrome")
+        self.pub(8, "tell", kind="milestone", text="Clicking the search field")
+        for s in range(8, 20):
+            self.at(s)
+        self.assertEqual(self.said("milestone"), [])
+        self.assertEqual(len([e for e in self.bus.since(0, 0) if e["type"] == "tell" and e["kind"] == "milestone"]),
+                         2)  # still on screen
+        # they named Gmail: then it's their words, and fine
+        self.pub(20, "task_end", task="t", summary={"outcome": "stopped"})
+        self.pub(30, "task_start", task="open gmail and read my unread emails", via="voice")
+        self.pub(37, "tell", kind="milestone", text="Opening Gmail")
+        self.at(38)
+        self.assertEqual(self.said("milestone"), [(37, "milestone", "Opening Gmail.")])
 
     def test_the_long_task_line_comes_once(self):
         self.start()
@@ -138,19 +162,22 @@ class Throttle(Base):
         self.assertEqual(self.said("long"), [(30, "long", narrator.LONG_LINE)])
         self.assertEqual([e["text"] for e in self.bus.since(0, 0) if e["type"] == "tell"], [narrator.LONG_LINE])
 
-    def test_a_slow_step_is_said_once_with_its_app(self):
+    def test_a_slow_step_is_said_once_in_goal_terms(self):
         self.start()
         self.pub(1, "step", n=1, text="Opening Gmail", state="run", app="Gmail")
         for s in range(1, 20):
             self.at(s)
-        self.assertEqual(self.said("slow"), [(7, "slow", "Gmail's taking a moment to load.")])
-        self.assertEqual(narrator.slow_line(None), "This step's taking a moment.")
-        self.pub(20, "step", n=2, text="Opening the next email", state="run", app="Gmail")
-        self.pub(21, "step", n=3, text="Working on the screen", state="run", long_step=True)
-        for s in range(21, 45):
+        self.assertEqual(self.said("slow"), [(7, "slow", "Still on it.")])   # no milestone yet: no goal to name
+        self.pub(20, "tell", kind="milestone", text="Getting your inbox")
+        self.pub(21, "step", n=2, text="Opening the next email", state="run", app="Gmail")
+        self.pub(22, "step", n=3, text="Working on the screen", state="run", long_step=True)
+        for s in range(22, 45):
             self.at(s)
-        self.assertEqual(len(self.said("slow")), 1)   # once per app; never for the screen route's step
-
+        self.assertEqual(len(self.said("slow")), 1)   # once per task; never for the screen route's step
+        self.assertEqual(narrator.slow_line("Getting your inbox"), "Still getting your inbox…")
+        self.assertEqual(narrator.slow_line("Get your inbox"), "Still getting your inbox…")
+        self.assertEqual(narrator.slow_line("Found 3 unread"), "Still on it.")
+        self.assertEqual(narrator.slow_line(None), "Still on it.")
 
 class ShortTasks(Base):
     def test_a_rule_task_gets_the_chime_and_the_result_only(self):
@@ -182,7 +209,7 @@ class Quiet(Base):
 
     def test_quiet_says_only_approvals_errors_and_the_result(self):
         self.pub(0, "task_start", task="t", via="voice")
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")
         self.pub(9, "tell", kind="finding", text="First one's from Amagi")
         self.pub(10, "step", n=1, text="Opening Gmail", state="run", app="Gmail", phase=True)
         for s in range(10, 45):
@@ -200,7 +227,7 @@ class Quiet(Base):
 class Silence(Base):
     def test_nothing_is_said_while_the_person_talks_and_stale_lines_never_come_back(self):
         self.start(via="voice")
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")        # said
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")        # said
         self.pub(8, "tell", kind="milestone", text="Found 3 unread")       # waiting for the gap
         self.now[0] = 1009
         self.n.command({"talking": True})                                 # they start talking
@@ -211,7 +238,7 @@ class Silence(Base):
         for s in range(20, 29):
             self.at(s)
         texts = [t for _, _, t in self.said()]
-        self.assertEqual(texts, ["On it.", "Opening Gmail."])            # nothing resumed later
+        self.assertEqual(texts, ["On it.", "Getting your inbox."])            # nothing resumed later
         self.assertEqual([e["type"] for e in self.bus.since(0, 0)].count("say_clear"), 1)
         # the finding that couldn't be said is in the final line instead
         self.pub(30, "task_end", task="t", via="voice", said_findings=self.n.said_findings(),
@@ -228,7 +255,7 @@ class Silence(Base):
     def test_another_app_on_the_mic_means_no_sound_at_all(self):
         self.n.command({"mic_busy": True})                                 # a Meet call
         self.pub(0, "task_start", task="t", via="typed")
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")
         self.pub(8, "confirm", pending="confirm-1", intent="Open Safari?", spoken="Open Safari? Say yes or no.")
         for s in range(8, 40):
             self.at(s)
@@ -240,7 +267,7 @@ class Silence(Base):
 
     def test_an_approval_is_said_at_once_and_drops_the_waiting_line(self):
         self.start()
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")
         self.pub(8, "tell", kind="milestone", text="Writing the reply")    # waiting
         self.pub(9, "confirm", pending="confirm-1", intent="Send the reply?", spoken="Send the reply? Say yes or no.")
         for s in range(9, 25):
@@ -249,12 +276,12 @@ class Silence(Base):
 
     def test_esc_and_stop_clear_what_was_waiting(self):
         self.start()
-        self.pub(7, "tell", kind="milestone", text="Opening Gmail")
+        self.pub(7, "tell", kind="milestone", text="Getting your inbox")
         self.pub(8, "tell", kind="milestone", text="Found 3 unread")
         self.n.command({"clear": True})
         for s in range(8, 25):
             self.at(s)
-        self.assertEqual([t for _, _, t in self.said()], ["", "Opening Gmail."])
+        self.assertEqual([t for _, _, t in self.said()], ["", "Getting your inbox."])
         self.assertIn("say_clear", [e["type"] for e in self.bus.since(0, 0)])
 
     def test_talk_level_is_shared_and_checked(self):
@@ -268,13 +295,13 @@ class Chatty(Base):
 
     def test_chatty_talks_sooner_and_more_often(self):
         self.start()
-        self.pub(1, "tell", kind="milestone", text="Opening Gmail")
+        self.pub(1, "tell", kind="milestone", text="Getting your inbox")
         for s in range(1, 8):
             self.at(s)
         self.pub(8, "tell", kind="milestone", text="Found 3 unread")
         for s in range(8, 12):
             self.at(s)
-        self.assertEqual([(t, x) for t, _, x in self.said("milestone")], [(4, "Opening Gmail."), (10, "Found 3 unread.")])
+        self.assertEqual([(t, x) for t, _, x in self.said("milestone")], [(4, "Getting your inbox."), (10, "Found 3 unread.")])
 
     def setUp(self):
         super().setUp()

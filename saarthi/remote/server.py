@@ -258,6 +258,7 @@ class Handler(BaseHTTPRequestHandler):
                 "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
                 "default_auto": self.app.default_auto,
                 "talk": r.narrator.level if r.narrator else "normal",
+                "followups": r.narrator.followups if r.narrator else "on",
                 "voice": self.app.transcribe is not None or bool(os.environ.get("OPENAI_API_KEY")),
                 "live": {"available": self.app.mint is not None or bool(os.environ.get("OPENAI_API_KEY")),
                          "call": self.app.live.call["id"] if self.app.live.call else None,
@@ -567,7 +568,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     from saarthi.keyboard import accessibility_trusted
-    from saarthi.pipeline import run_task
+    from saarthi.pipeline import quick_route, run_task
     if not accessibility_trusted():
         print("WARNING: Accessibility permission is missing for this terminal app, so clicks and keys\n"
               "won't work. System Settings > Privacy & Security > Accessibility.\n")
@@ -582,7 +583,7 @@ def main(argv: list[str] | None = None) -> None:
     notify = system.make_notifier(args.ntfy_url, f"https://{name}/" if ts else None, args.ntfy_details)
     runner = Runner(bus, make_task_args, run_task,
                     io_factory=lambda auto: RemoteIO(bus, auto, args.approval_timeout, notify=notify),
-                    keep_awake=system.display_awake, max_per_hour=args.max_per_hour)
+                    keep_awake=system.display_awake, max_per_hour=args.max_per_hour, quick=quick_route)
     try:
         remote = Remote(runner, bus, auth, runs_dir, bind_host=bind_host, port=args.port, ts=ts, ts_name=name,
                         allow_users=set(args.allow_user), live_view=not args.no_live_view,

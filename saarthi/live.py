@@ -347,7 +347,16 @@ def note_for(ev: dict, owner: str = "mac") -> dict | None:
             else:
                 parts.append("Say at most three short items, then 'the rest is on screen'.")
         else:
-            parts.append("Tell them the result in one sentence.")
+            parts.append("Tell them the result in one sentence, about what they wanted, not the app or the clicks.")
+        f = ev.get("followup")
+        if isinstance(f, dict) and f.get("text"):
+            if f.get("task"):
+                parts.append(f"Then, after a short pause, offer: \"{f['text']}\" If they say yes, call run_task "
+                             f"with: \"{f['task']}\". If they say no or talk about something else, drop it.")
+            elif f.get("offer"):
+                parts.append(f"Then, after a short pause, ask: \"{f['text']}\" and wait for their next task.")
+            else:
+                parts.append(f"Then, after a short pause, add: \"{f['text']}\"")
         return {"text": "\n".join(parts), "respond": True}
     return None
 

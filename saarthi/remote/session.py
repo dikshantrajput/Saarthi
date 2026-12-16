@@ -78,6 +78,7 @@ class RemoteIO:
         self._ids = itertools.count(1)
         self._step_ids = itertools.count(1)
         self.last_step = ""  # the step in progress, in plain words (for "how's it going?")
+        self.places: list[str] = []  # apps and sites the task worked in: never named aloud unless asked
 
     # ---- the ConsoleIO interface ----------------------------------------- #
 
@@ -93,6 +94,9 @@ class RemoteIO:
             n = next(self._step_ids)
         if text:
             self.last_step = text
+        app = meta.get("app")
+        if app and app not in self.places:
+            self.places.append(str(app))
         self.bus.publish("step", n=n, text=text, state=state, **{k: v for k, v in meta.items() if v})
         return n
 
@@ -184,19 +188,23 @@ class Runner:
     (enqueue): it starts when the running one ends. Stop drops it."""
 
     def __init__(self, bus: EventBus, make_args, run_task, io_factory, keep_awake=None,
-                 max_per_hour: int = 30, narrate: bool = True):
+                 max_per_hour: int = 30, narrate: bool = True, quick=None):
         self.bus = bus
         self.make_args = make_args      # (task, opts) -> argparse.Namespace
         self.run_task = run_task        # pipeline.run_task
         self.io_factory = io_factory    # (auto) -> RemoteIO
         self.keep_awake = keep_awake    # context manager factory, or None
         self.max_per_hour = max_per_hour
+        # (task, args) -> "rules" | "recipe" | None: a task that ends in about a second gets no "On it."
+        self.quick = quick
         self.io: RemoteIO | None = None
         self.task: str | None = None
         self.started_at: float | None = None
         self.via = "typed"   # where the running task came from: typed | voice | live | phone | phone-voice
         self.queued: tuple[str, dict] | None = None   # (task, opts): runs when the current one ends
         self._finishing = False  # the task thread is past its end: a task queued now must start itself
+        self._asked_at: float | None = None  # when another task was asked for while one ran (queued or refused)
+        self.offer: dict | None = None   # the follow-up offer said last: {"text", "task", "until"}
         self._thread: threading.Thread | None = None
         self._started: deque[float] = deque()
         self._lock = threading.Lock()
@@ -225,6 +233,7 @@ class Runner:
                 if self.queued is not None:
                     return f"one task is already waiting: {self.queued[0]!r}"
                 self.queued = (task, dict(opts))
+                self._asked_at = time.time()
                 self.bus.publish("queued", task=task)
                 if self._finishing and self._thread is not None:
                     threading.Thread(target=self._start_queued, args=(self._thread,), daemon=True).start()
@@ -258,6 +267,7 @@ class Runner:
             return "task is too long (2000 characters max)"
         with self._lock:
             if self.running:
+                self._asked_at = time.time()
                 return "a task is already running; stop it first"
             now = time.time()
             while self._started and now - self._started[0] > 3600:
@@ -268,6 +278,7 @@ class Runner:
             self.io = self.io_factory(bool(opts.get("auto")))
             self.task = task
             self.started_at = now
+            self.offer = None  # a new task: the last offer is out of date
             self.via = str(opts.get("via") or "typed")
             self._finishing = False
             self._thread = threading.Thread(target=self._run, args=(task, opts, self.io), daemon=True)
@@ -276,10 +287,18 @@ class Runner:
 
     def _run(self, task: str, opts: dict, io: RemoteIO) -> None:
         via = str(opts.get("via") or "typed")
-        self.bus.publish("task_start", task=task, auto=io.auto, dry_run=bool(opts.get("dry_run")), via=via)
-        summary: dict = {}
+        args, args_error, quick = None, None, False
         try:
             args = self.make_args(task, opts)
+            quick = bool(self.quick and not opts.get("dry_run") and self.quick(task, args))
+        except Exception as e:  # reported below, after task_start, like any other failure
+            args_error = e
+        self.bus.publish("task_start", task=task, auto=io.auto, dry_run=bool(opts.get("dry_run")), via=via,
+                         quick=quick)
+        summary: dict = {}
+        try:
+            if args_error is not None:
+                raise args_error
             if self.keep_awake:
                 with self.keep_awake():
                     summary = self.run_task(task, args, io) or {}
@@ -299,18 +318,34 @@ class Runner:
             keep = ("route", "outcome", "final_text", "answer", "verdict", "wall_secs", "model_calls", "actions",
                     "screenshots")
             from saarthi.errors import explain
+            from saarthi.narrator import BUSY_SECS, DEFAULT_FOLLOWUPS, OFFER_SECS, pick_followup
             problem, fix = explain(summary.get("outcome") or "", summary.get("final_text") or "")
             said = self.narrator.said_findings() if self.narrator else []
+            spoken = spoken_end(summary, task, io.places)
+            # The person is busy: they asked for something else while this ran, just now.
+            busy = self.queued is not None or (
+                self._asked_at is not None and time.time() - self._asked_at < BUSY_SECS)
+            followup = pick_followup(summary, self.narrator.followups if self.narrator else DEFAULT_FOLLOWUPS, busy)
+            if followup and followup["offer"]:
+                self.offer = {**followup, "until": time.time() + OFFER_SECS}
             self.bus.publish("task_end", task=task, summary={k: summary.get(k) for k in keep if k in summary},
-                             spoken=spoken_end(summary), spoken_answer=spoken_answer(summary.get("answer") or ""),
+                             spoken=spoken, spoken_answer=spoken_answer(summary.get("answer") or ""),
                              problem=problem, fix=fix, via=via, said_findings=said,
-                             findings=self.narrator.findings() if self.narrator else [])
+                             findings=self.narrator.findings() if self.narrator else [],
+                             **({"followup": followup} if followup else {}))
             with self._lock:
                 self.task = None
                 self._finishing = True
                 spawn = self.queued is not None
             if spawn:
                 threading.Thread(target=self._start_queued, args=(threading.current_thread(),), daemon=True).start()
+
+    def pending_offer(self) -> dict | None:
+        """The follow-up offer a spoken "yes" would accept now: {"text", "task", "until"}, or None."""
+        o = self.offer
+        if o is None or self.running or time.time() > o["until"]:
+            return None
+        return o
 
     def stop(self) -> bool:
         """Stops the running task before its next step, and drops a waiting one."""

@@ -26,6 +26,22 @@ def _verdict(args, io) -> str:
     return io.ask_verdict() if getattr(args, "review", False) else ""
 
 
+def quick_route(task: str, args) -> str | None:
+    """"rules" or "recipe" when the task will most likely finish in about a second with no AI,
+    so there's no point saying "On it." first. None: it goes to the AI."""
+    if getattr(args, "screen_only", False):
+        return None
+    if not getattr(args, "no_rules", False):
+        from saarthi.rules import match_rule
+        if match_rule(task) is not None:
+            return "rules"
+    if not getattr(args, "no_recipes", False) and getattr(args, "runs_dir", None) is not None:
+        from saarthi.recipes import RecipeBook
+        if RecipeBook(args.runs_dir / "recipes.json").get(task):
+            return "recipe"
+    return None
+
+
 def run_task(task: str, args, io) -> dict:
     """Run one task through the routes, cheapest first. Used by the terminal and by the
     remote server alike; `io` decides where messages and approvals go.
@@ -60,7 +76,11 @@ def run_task(task: str, args, io) -> dict:
                                outcome="finished" if ok else "error", verdict="y" if ok else "n",
                                model_calls=0, actions=1, wall_secs=round(ms / 1000, 2), model_secs=0,
                                usage=dict(input=0, output=0), cost_usd=0, final_text=msg, answer="",
-                               screenshots=0)
+                               screenshots=0, say=rule.spoken(ok, msg))
+                from saarthi.narrator import WHATS_NEXT
+                from saarthi.rules import asked_for_several
+                if ok and asked_for_several(task):  # "a few things", and this was one: don't just go quiet
+                    summary.update(followup=WHATS_NEXT, followup_task=None)
                 record(args.runs_dir, summary)
                 return summary
             io.say("[rules] falling through to the AI")
@@ -144,7 +164,7 @@ def run_task(task: str, args, io) -> dict:
             outcome, text = "error", screen_permission_help()
             io.say(f"[screen] {text}")
         else:
-            n = io.step("Working on the screen with screenshots", phase=True, long_step=True)  # a milestone: said aloud
+            n = io.step("Working on the screen with screenshots", phase=True, long_step=True)  # shown, not said
             try:
                 outcome, text, screen_stats = run_screen(handoff, args, log, io)
             except KeyboardInterrupt:
@@ -175,6 +195,8 @@ def run_task(task: str, args, io) -> dict:
                    # what the task asked for, when it asked for information (the planner's done.answer)
                    answer=stats.get("answer", "") if outcome == "finished" else "",
                    screenshots=log.screenshots)
+    if outcome == "finished" and route == "planner" and stats.get("followup"):
+        summary.update(followup=stats["followup"], followup_task=stats.get("followup_task"))
     if stats.get("warnings"):
         summary["warnings"] = stats["warnings"]
     _say_answer(io, summary["answer"])

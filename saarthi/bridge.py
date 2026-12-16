@@ -17,9 +17,11 @@ Commands (app -> stdin):
   {"cmd": "remote", "on": bool, "mode": "tailscale" | "lan" | "local", "allow_users": [...]}
   {"cmd": "pair"}                                     a new one-time pairing link for the phone
   {"cmd": "status"}                                   permissions, key, running task, remote
-  {"cmd": "narrator", "level": "chatty" | "normal" | "quiet", "talking": bool, "mic_busy": bool, "clear": true}
-        any of these: the talk level (Settings), the person is talking (push to talk or live voice
-        activity), another app is using the mic, Esc. See saarthi/narrator.py.
+  {"cmd": "narrator", "level": "chatty" | "normal" | "quiet", "followups": "on" | "offers" | "off",
+   "talking": bool, "mic_busy": bool, "clear": true}
+        any of these: the talk level and the follow-ups setting (Settings), the person is talking
+        (push to talk or live voice activity), another app is using the mic, Esc. See
+        saarthi/narrator.py.
   {"cmd": "quit"}
 
 Live voice (saarthi/live.py). The app owns the microphone and the Realtime connection; the voice
@@ -54,7 +56,10 @@ fail (also skipped: rejected with a reason; dry: not run in a dry run); "log" li
 A confirm carries "intent" (one plain question, e.g. "Send the email to Rahul?") and "spoken";
 task_end carries "spoken" (the result in one sentence) and "spoken_answer" (the answer, shortened
 for reading aloud: up to 3 items, then "The rest is on screen."). Those are the only texts to read
-aloud. task_end's "summary" has route, outcome, final_text (one sentence), answer (markdown, empty
+aloud. task_start has "quick" (a rule or recipe: no acknowledgement). task_end may have "followup":
+{"text", "task", "offer"}, one useful sentence after the result ("Want me to open his latest
+game?"), shown under the result; an offer with a task can be accepted by voice ("yes": the "heard"
+event comes back as action "task" with the offered task, which runs like any other) or a click. task_end's "summary" has route, outcome, final_text (one sentence), answer (markdown, empty
 unless the task asked for information), wall_secs, model_calls, actions, screenshots, verdict.
 When a task didn't finish, task_end also has "problem" and "fix" (errors.explain): what went wrong
 and one thing to try, in plain words.
@@ -128,13 +133,16 @@ def restart_overlay() -> None:
 class Bridge:
     def __init__(self, out, run_task=None, make_args=make_bridge_args, runs_dir: Path | None = None,
                  permissions_fn=permissions, transcribe=None):
+        quick = None
         if run_task is None:
+            from saarthi.pipeline import quick_route as quick
             from saarthi.pipeline import run_task
         self._out, self._out_lock = out, threading.Lock()
         self.runs_dir = runs_dir or Path(os.environ.get("SAARTHI_RUNS", "runs"))
         self.permissions_fn = permissions_fn
         self.bus = EventBus(keep=2000)
-        self.runner = Runner(self.bus, make_args, run_task, io_factory=self._make_io, max_per_hour=10**6)
+        self.runner = Runner(self.bus, make_args, run_task, io_factory=self._make_io, max_per_hour=10**6,
+                             quick=quick)
         self.remote = None
         self._notify = None
         self._closed = threading.Event()
