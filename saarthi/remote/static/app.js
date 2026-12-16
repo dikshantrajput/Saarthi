@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = { running: false, prompts: new Map(), live: null, shotUrl: null, es: null, steps: new Map(),
-  result: null, dryRun: false };
+  result: null, dryRun: false, findings: [], viaVoice: false };
 
 async function api(path, body) {
   const opts = body === undefined
@@ -88,7 +88,6 @@ function addPrompt(ev) {
   state.prompts.set(ev.pending, { node, timer });
   $("prompts").appendChild(node);
   attention(true);
-  if (fresh(ev) && voice.mode !== "never" && !liveOn()) speak(ev.spoken);  // approval questions: always, unless "never"
   node.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -215,19 +214,56 @@ function showResult(ev) {
   card.hidden = false;
 }
 
-// The speaking rules (the Mac app's SpeechPolicy): never logs or step lists; a task you stopped
-// says nothing; errors and answers always (unless "never"); a plain summary only after a long task
-// (over 10 s) or when this page isn't being looked at.
-function speechAtEnd(ev) {
-  const s = ev.summary || {};
-  const kind = outcomeOf(s);
-  if (voice.mode === "never" || kind === "stopped") return "";
-  if (kind === "failed") return ev.spoken || `${ev.problem || ""} ${ev.fix || ""}`;
-  if ((s.answer || "").trim()) return ev.spoken_answer || plainMarkdown(s.answer);
-  if (s.actions === 0 && s.model_calls > 0) return (s.final_text || "").slice(0, 240);  // a reply ("hey"): all of it
-  if (voice.mode === "always" || (s.wall_secs || 0) > 10 || document.hidden) return ev.spoken;
-  return "";
+// ---- what Saarthi says while it works (saarthi/narrator.py) -----------------------------------
+// The engine decides what and when; this page shows every line and speaks the ones for tasks
+// started here. Only one line waits behind the one being said: a newer one replaces it.
+
+function onTell(ev) {
+  if (!state.running || !ev.text) return;
+  if (ev.kind === "finding") {  // the answer, growing, before the task ends
+    state.findings.push(ev.text);
+    const card = $("result");
+    card.className = "card result running";
+    $("result-title").textContent = "So far";
+    renderMarkdown(state.findings.map((f) => `- ${f}`).join("\n"), $("result-answer"));
+    $("result-fix").hidden = true;
+    $("result-receipt").textContent = "";
+    card.hidden = false;
+  } else {  // milestones, slow steps, the long-task line: in the steps, so nothing is lost with the voice off
+    const li = document.createElement("li");
+    li.className = "note";
+    li.append(Object.assign(document.createElement("span"), { className: "i", textContent: "»" }),
+      Object.assign(document.createElement("span"), { textContent: ev.text }));
+    $("steps").appendChild(li);
+    $("steps-empty").hidden = true;
+  }
 }
+
+function onSay(ev) {
+  if (liveOn() || !(ev.via || "").startsWith("phone")) return;  // the voice model, or the Mac, says it
+  if (ev.kind === "ack") chime();
+  if (voice.mode === "never" || !ev.text) return;
+  if (ev.kind === "final" && ev.important === false && voice.mode !== "always" && !document.hidden) return;
+  if (ev.kind === "approval" || ev.kind === "final") voice.waiting = null;
+  if (window.speechSynthesis && speechSynthesis.speaking) voice.waiting = ev.text; else speak(ev.text);
+}
+
+function chime() {
+  try {
+    voice.ctx = voice.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = voice.ctx, o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.16);
+  } catch (_) { /* no audio here */ }
+}
+
+// The person is talking (the mic is open): the engine says nothing, here or on the Mac.
+function talking(on) { api("/api/narrator", { talking: on }).catch(() => {}); }
 
 // live.js sets this while a live call is on.
 function liveOn() { return !!(window.liveActive && window.liveActive()); }
@@ -245,6 +281,7 @@ function onEvent(ev) {
       setRunning(true);
       state.dryRun = !!ev.dry_run;
       clearSteps();
+      state.findings = [];
       $("result").hidden = true;
       if (fresh(ev)) stopSpeaking();  // whatever was being said is out of date
       log(`▶ ${ev.task}${ev.dry_run ? "  (dry run)" : ""}`, "task");
@@ -256,12 +293,15 @@ function onEvent(ev) {
       log(`■ ${parts.join(" · ")}${s.final_text ? ` — ${s.final_text}` : ""}`, s.outcome === "finished" ? "end" : "err");
       for (const id of [...state.prompts.keys()]) removePrompt(id);
       for (const li of state.steps.values()) if (li.className === "run") li.className = outcomeOf(s) === "finished" ? "ok" : "fail";
-      showResult(ev);
-      if (fresh(ev) && !liveOn()) speak(speechAtEnd(ev));
+      showResult(ev);  // the narrator's "say" (kind final) is what gets said
       break;
     }
     case "confirm":
     case "verdict": addPrompt(ev); break;
+    case "tell": onTell(ev); break;
+    case "say": if (fresh(ev)) onSay(ev); break;
+    case "say_clear": stopSpeaking(); break;
+    case "talk": $("talk-level").value = ev.level; break;
     case "answered":
       removePrompt(ev.pending);
       if (ev.result === "timeout") log("(no answer in time: treated as no)", "err");
@@ -364,6 +404,7 @@ function pickVoice(text) {
 }
 
 function stopSpeaking() {
+  voice.waiting = null;
   if (window.speechSynthesis) speechSynthesis.cancel();
 }
 
@@ -374,6 +415,7 @@ function speak(text, asked = false) {
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(text);
   if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = "en-IN"; }
+  u.onend = () => { const next = voice.waiting; voice.waiting = null; if (next) speak(next); };
   speechSynthesis.speak(u);
 }
 
@@ -390,7 +432,8 @@ function unlockSpeech() {
 
 async function startRecording() {
   unlockSpeech();
-  if (window.speechSynthesis) speechSynthesis.cancel();  // don't record our own voice
+  stopSpeaking();  // don't record our own voice
+  talking(true);
   cancelCountdown();
   try {
     voice.stream = await navigator.mediaDevices.getUserMedia(
@@ -418,6 +461,7 @@ function stopRecording() {
 async function upload() {
   const rec = voice.rec;
   voice.rec = null;
+  talking(false);
   if (voice.stream) voice.stream.getTracks().forEach((t) => t.stop());  // the mic is off between recordings
   voice.stream = null;
   const secs = (Date.now() - voice.started) / 1000;
@@ -477,6 +521,7 @@ function cancelCountdown() {
 
 function runVoiceTask() {
   cancelCountdown();
+  state.viaVoice = true;  // a heard task: the narrator says "On it."
   $("task-form").requestSubmit();
 }
 
@@ -526,6 +571,7 @@ async function start() {
   $("main").hidden = false;
   $("version").textContent = `v${s.version}`;
   $("auto").checked = !!s.default_auto;
+  if (s.talk) $("talk-level").value = s.talk;
   if (!s.live_view) { $("live").disabled = true; $("screen-note").textContent = "Live view is turned off on the Mac."; }
   setMac(s);
   setRunning(s.running);
@@ -553,7 +599,9 @@ $("task-form").onsubmit = async (e) => {
   if (!task) return;
   unlockSpeech();  // iOS: the answer can only be spoken if speech was unlocked by a tap
   $("run").disabled = true;
-  const r = await api("/api/task", { task, auto: $("auto").checked, dry_run: $("dry").checked });
+  const via = state.viaVoice ? "voice" : "typed";
+  state.viaVoice = false;
+  const r = await api("/api/task", { task, auto: $("auto").checked, dry_run: $("dry").checked, via });
   if (r.status === 200) { $("task").value = ""; }
   else {
     log(`not started: ${r.data.error || r.status}`, "err");
@@ -562,7 +610,7 @@ $("task-form").onsubmit = async (e) => {
   }
 };
 // Editing a heard task cancels its countdown.
-$("task").addEventListener("input", cancelCountdown);
+$("task").addEventListener("input", () => { cancelCountdown(); state.viaVoice = false; });
 $("voice-cancel").onclick = () => { cancelCountdown(); $("task").focus(); };
 $("voice-now").onclick = runVoiceTask;
 $("mute").onclick = () => { unlockSpeech(); setMute(!voice.muted); };
@@ -580,6 +628,7 @@ $("stop").onclick = async () => {
 };
 $("live").onchange = (e) => setLive(e.target.checked);
 $("clear").onclick = () => { $("log").textContent = ""; clearSteps(); $("steps-empty").hidden = false; };
+$("talk-level").onchange = (e) => api("/api/narrator", { level: e.target.value });
 $("speak-mode").value = voice.mode;
 $("speak-mode").onchange = (e) => { voice.mode = e.target.value; localStorage.setItem("saarthi-speak", voice.mode); };
 $("result-copy").onclick = async () => {

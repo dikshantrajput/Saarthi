@@ -193,6 +193,22 @@ class ServerTests(unittest.TestCase):
         self.assertIn('"event": "task"', audit)
         self.assertIn('"event": "answer"', audit)
 
+    def test_phone_talk_level_talking_and_where_a_task_came_from(self):
+        cookie, _ = self.pair()
+        h = {"X-Saarthi": "1", "Origin": f"http://127.0.0.1:{self.port}", "Host": f"127.0.0.1:{self.port}"}
+        status, _, body = self.req("POST", "/api/narrator", {"level": "quiet", "talking": True}, cookie, h)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["quiet"], ["talking"])
+        self.assertEqual(self.runner.narrator.level, "quiet")
+        self.assertIn("talk", [e["type"] for e in self.bus.since(0, 0)])   # the Mac's picker follows
+        self.req("POST", "/api/narrator", {"talking": False}, cookie, h)
+        self.assertFalse(self.runner.narrator.hushed())
+        status, _, _ = self.req("POST", "/api/task", {"task": "volume 30", "via": "voice"}, cookie, h)
+        self.assertEqual(status, 200)
+        self.runner._thread.join(3)
+        start = next(e for e in self.bus.since(0, 0) if e["type"] == "task_start")
+        self.assertEqual(start["via"], "phone-voice")
+
     def test_logout_revokes_session(self):
         cookie, _ = self.pair()
         h = {"X-Saarthi": "1"}

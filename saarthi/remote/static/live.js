@@ -322,9 +322,12 @@ function onRealtime(ev) {
   switch (ev.type) {
     case "input_audio_buffer.speech_started":
       lv.lastActivity = Date.now();
+      if (!lv.tools.size) lv.wantResponse = false;  // a progress line that was waiting never comes back
+      talking(true);  // the narrator drops what was waiting
       break;  // the server cuts its own reply off (barge-in); a running task is never touched
     case "input_audio_buffer.speech_stopped":
       lv.stopAt = performance.now();
+      talking(false);
       break;
     case "conversation.item.input_audio_transcription.completed":
       if (ev.transcript && ev.transcript.trim()) transcript(ev.transcript.trim(), "you");
