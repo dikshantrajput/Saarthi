@@ -34,8 +34,10 @@ struct OnboardingView: View {
     @ObservedObject var perms: PermissionWatch
     @ObservedObject var engine: Engine
     @ObservedObject var settings: AppSettings
+    @ObservedObject var apps = AutomationAccess.shared
     let openSettings: () -> Void
     let done: () -> Void
+    @State private var calendar = CalendarAccess.granted
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -44,23 +46,25 @@ struct OnboardingView: View {
                            height: 84)
                 Text("Set up Saarthi").font(.title2.bold())
             }
-            Text("Saarthi does what you type by clicking, typing and running commands on this Mac. "
-                 + "macOS asks you to allow that once.")
+            Text("Saarthi does what you ask by clicking, typing and running commands on this Mac. "
+                 + "macOS asks you to allow that once: do it all here, and tasks never stop to ask.")
                 .fixedSize(horizontal: false, vertical: true)
 
             PermissionRow(ok: perms.accessibility, title: "Accessibility",
-                          detail: "Needed for every task: reading buttons, clicking and typing. "
-                                + "Turn on Saarthi in the list that opens.",
+                          detail: "To read buttons, click and type for you. Turn on Saarthi in the list that opens.",
                           button: "Open Accessibility settings", action: Permissions.requestAccessibility)
             PermissionRow(ok: perms.screenRecording, title: "Screen Recording",
-                          detail: "Needed only when a task falls back to screenshots. After you turn it on, "
+                          detail: "To see the screen in Screen control and when a task looks. After you turn it on, "
                                 + "macOS may offer to Quit & Reopen Saarthi: click it.",
                           button: "Open Screen Recording settings", action: Permissions.requestScreenRecording)
             PermissionRow(ok: perms.microphone, title: "Microphone",
-                          detail: "Optional, for talking to Saarthi: hold \(settings.hotKeyLabel) and speak. "
-                                + "Audio is recorded only while you hold it.",
+                          detail: "To hear you while you hold \(settings.hotKeyLabel) or talk live. Nothing is recorded to disk.",
                           button: Mic.status == .notDetermined ? "Allow microphone" : "Open Microphone settings",
                           action: { Mic.request { _ in perms.refresh() } })
+            PermissionRow(ok: calendar, title: "Calendar",
+                          detail: "To add, move and find events when you ask, then show them in Calendar.",
+                          button: CalendarAccess.notDetermined ? "Allow calendar access" : "Open Calendar settings",
+                          action: { CalendarAccess.request { calendar = $0 } })
             if settings.sttEngine == "apple" {
                 PermissionRow(ok: perms.speech, title: "Speech Recognition",
                               detail: "For Apple's on-device recognizer (Settings > Voice). Audio stays on this Mac.",
@@ -88,16 +92,25 @@ struct OnboardingView: View {
                     Button("Check again") { engine.refreshStatus() }.controlSize(.small)
                 }
             }
-            Text("Apps you control by AppleScript (Notes, Mail, Music…) ask once each, the first time a task uses them.")
-                .font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: apps.allAllowed ? "checkmark.circle.fill" : "circle.dashed")
+                        .font(.title2).foregroundStyle(apps.allAllowed ? .green : .orange)
+                    Text("Control your apps").font(.headline)
+                }
+                Text("macOS asks once for each app Saarthi works in (Calendar, Mail, Chrome…). Click below and "
+                     + "answer each question with OK; Saarthi asks for them one after the other.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                AutomationChecklist(access: apps, compact: true)
+            }
             HStack {
                 Spacer()
                 Button(perms.accessibility ? "Done" : "Skip for now", action: done).keyboardShortcut(.defaultAction)
             }
         }
         .padding(22)
-        .frame(width: 520)
-        .onAppear { engine.refreshStatus() }
+        .frame(width: 540)
+        .onAppear { engine.refreshStatus(); apps.refresh(); calendar = CalendarAccess.granted }
     }
 
     private func check(_ name: String, _ v: Bool?) -> some View {
@@ -154,6 +167,7 @@ struct SettingsView: View {
 struct GeneralTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var engine: Engine
+    @ObservedObject var apps = AutomationAccess.shared
     @State private var key = ""
     @State private var keyMessage: String?
     @State private var hasStoredKey = Keychain.exists()
@@ -185,6 +199,22 @@ struct GeneralTab: View {
                 }
                 if let m = keyMessage { Text(m).font(.caption).foregroundStyle(.secondary) }
             } header: { Text("OpenAI API key") }
+
+            Section {
+                ModePicker(mode: $settings.mode)
+                    .onChange(of: settings.mode) { _ in engine.sendMode() }
+            } header: { Text("How Saarthi works") }
+
+            Section {
+                AutomationChecklist(access: apps)
+                LabeledContent("Calendar", value: CalendarAccess.granted ? "allowed" : "not allowed")
+                if !CalendarAccess.granted {
+                    Button(CalendarAccess.notDetermined ? "Allow calendar access" : "Open System Settings") {
+                        CalendarAccess.request { _ in }
+                    }
+                }
+            } header: { Text("App permissions") }
+            .onAppear { apps.refresh() }
 
             Section {
                 TextField("Model", text: $settings.model, prompt: Text(AppSettings.defaultModel))

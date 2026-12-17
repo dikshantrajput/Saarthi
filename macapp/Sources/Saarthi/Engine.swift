@@ -46,6 +46,10 @@ final class Engine: ObservableObject {
     @Published private(set) var pairingURL: String?
     @Published private(set) var remoteError: String?
     @Published var banner: String?  // last task error, in plain words
+    /// macOS asked for, or refused, permission to control an app during the task ("permission" event).
+    @Published var permissionNote: (app: String, text: String, pane: String, asking: Bool)?
+    /// The running task's mode (fast | show | screen), from the "mode" event.
+    @Published private(set) var taskMode: String?
     @Published private(set) var mascot: MascotState = .idle
     private var mascotRevert: DispatchWorkItem?
     /// The running (or last) task's steps in plain words, for the timeline.
@@ -261,6 +265,7 @@ final class Engine: ObservableObject {
         env["OPENAI_MODEL"] = settings.model
         env["SAARTHI_EFFORT"] = settings.effort
         env["SAARTHI_REVIEW"] = settings.review ? "1" : "0"
+        env["SAARTHI_MODE"] = settings.mode
         env["SAARTHI_VOICE_WORDS"] = settings.voiceWords  // names transcription must keep exact
         if settings.recordingMode { env["SAARTHI_OVERLAY_RECORDABLE"] = "1" } else {
             env.removeValue(forKey: "SAARTHI_OVERLAY_RECORDABLE")
@@ -288,7 +293,7 @@ final class Engine: ObservableObject {
         if proc == nil { start() }
         let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
                                   "review": settings.review, "model": settings.model, "effort": settings.effort,
-                                  "via": via]
+                                  "via": via, "mode": settings.mode]
         if state == .ready { send(cmd) } else { queuedRun = cmd }
     }
 
@@ -373,6 +378,15 @@ final class Engine: ObservableObject {
               "cap_minutes": settings.liveCapMinutes, "keywords": settings.voiceWordList])
     }
 
+    /// The Mac's mode, so the phone page knows it (and offers Screen control when it's Fast).
+    func sendMode() { send(["cmd": "mode", "mode": settings.mode]) }
+
+    /// Run the current task again in Screen control (after a permission prompt).
+    func switchToScreenControl() {
+        permissionNote = nil
+        send(["cmd": "switch_mode", "mode": "screen"])
+    }
+
     func setRemote(on: Bool) {
         let users = settings.remoteAllowUser.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init)
         remoteError = nil
@@ -448,6 +462,7 @@ final class Engine: ObservableObject {
             setMascot(.idle)
             updateStatus(ev)
             info = "engine \(ev["version"] as? String ?? "?"), Python \(ev["python"] as? String ?? "?")"
+            sendMode()
             if settings.remoteOn { setRemote(on: true) }
             sendLiveSettings()
             narrator(["level": settings.talkLevel, "followups": settings.followups])
@@ -481,6 +496,8 @@ final class Engine: ObservableObject {
             resolvedNow = nil
             result = nil
             banner = nil
+            permissionNote = nil
+            taskMode = nil
             taskDryRun = (ev["dry_run"] as? Bool) == true
             appendLog("▶ \(task ?? "")\(taskDryRun ? "  (dry run)" : "")", .task)
             setMascot(.working)
@@ -555,6 +572,17 @@ final class Engine: ObservableObject {
             turns = (ev["turns"] as? [[String: Any]] ?? []).enumerated().map { ConvTurn($1, index: $0) }
         case "resolved":
             if let t = ev["text"] as? String, !t.isEmpty { resolvedNow = t }
+        case "mode":
+            taskMode = ev["mode"] as? String
+        case "permission":
+            let app = ev["app"] as? String ?? "an app"
+            let asking = (ev["state"] as? String) == "asking"
+            let text = asking ? "macOS is asking whether Saarthi may control \(app). Click OK in its dialog, "
+                + "or switch this task to Screen control, which needs no app permissions."
+                : ev["text"] as? String ?? "Saarthi needs permission to control \(app)."
+            permissionNote = (app, text, ev["pane"] as? String ?? AutomationAccess.pane, asking)
+            appendLog(text, .error)
+            if !asking { AutomationAccess.shared.refresh() }
         case "memory":
             memoryFacts = (ev["facts"] as? [[String: Any]] ?? []).compactMap(MemoryFact.init)
             if let r = ev["result"] as? [String: Any] { memoryMessage = r["message"] as? String }

@@ -34,6 +34,12 @@ struct TaskResult: Identifiable, Equatable {
     var followupOffer = false
     /// What a follow-up was taken to mean ("can you do it for me?" -> "exit full screen"), or empty.
     var resolved = ""
+    /// fast | show | screen, and the engine's receipt ("Screen control · 6 steps · 48 s").
+    var mode = ""
+    var modeReceipt = ""
+    /// A System Settings pane that fixes what went wrong (a missing permission), or empty.
+    var settingsPane = ""
+    var permissionApp = ""
 
     init() {}
 
@@ -58,6 +64,13 @@ struct TaskResult: Identifiable, Equatable {
         followupTask = f["task"] as? String ?? ""
         followupOffer = f["offer"] as? Bool ?? false
         resolved = s["resolved_task"] as? String ?? ""
+        mode = s["mode"] as? String ?? ""
+        modeReceipt = s["receipt"] as? String ?? ""
+        settingsPane = s["settings_pane"] as? String ?? ""
+        if let p = s["permission"] as? [String: Any], (p["state"] as? String) == "denied" {
+            permissionApp = p["app"] as? String ?? ""
+            if settingsPane.isEmpty { settingsPane = p["pane"] as? String ?? "" }
+        }
     }
 
     var finished: Bool { outcome == "finished" || outcome == "dry-run" }
@@ -80,9 +93,13 @@ struct TaskResult: Identifiable, Equatable {
     /// "planner · 8.2 s · 3 model calls · no screenshots"
     var receipt: String {
         var bits: [String] = []
-        let r = route.contains("screen") ? "screen" : route
-        if !r.isEmpty { bits.append(r == "recipe" ? "saved recipe" : r) }
-        if let w = wallSecs { bits.append(w < 10 ? String(format: "%.1f s", w) : "\(Int(w.rounded())) s") }
+        if !modeReceipt.isEmpty {
+            bits.append(modeReceipt)   // "Screen control · 6 steps · 48 s"
+        } else {
+            let r = route.contains("screen") ? "screen" : route
+            if !r.isEmpty { bits.append(r == "recipe" ? "saved recipe" : r) }
+            if let w = wallSecs { bits.append(w < 10 ? String(format: "%.1f s", w) : "\(Int(w.rounded())) s") }
+        }
         if let m = modelCalls { bits.append(m == 0 ? "no AI" : (m == 1 ? "1 model call" : "\(m) model calls")) }
         if let s = screenshots { bits.append(s == 0 ? "no screenshots" : (s == 1 ? "1 screenshot" : "\(s) screenshots")) }
         if dryRun { bits.append("dry run") }
@@ -318,6 +335,16 @@ struct ResultCard: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "lightbulb").foregroundStyle(.orange)
                     Text(result.fix).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+            }
+            if !result.settingsPane.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.shield").foregroundStyle(.orange)
+                    Text(result.permissionApp.isEmpty ? "A permission is missing."
+                         : "Saarthi needs permission to control \(result.permissionApp).")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("Open System Settings") { Permissions.open(result.settingsPane) }.controlSize(.small)
                 }
             }
             if !result.receipt.isEmpty {

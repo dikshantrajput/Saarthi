@@ -10,6 +10,8 @@ final class AppSettings: ObservableObject {
     @Published var model: String { didSet { d.set(model, forKey: "model") } }
     @Published var effort: String { didSet { d.set(effort, forKey: "effort") } }
     @Published var autoApprove: Bool { didSet { d.set(autoApprove, forKey: "autoApprove") } }
+    /// How Saarthi works on this Mac (saarthi/modes.py): fast | show | screen. The phone keeps its own.
+    @Published var mode: String { didSet { d.set(mode, forKey: "mode") } }
     @Published var review: Bool { didSet { d.set(review, forKey: "review") } }
     @Published var recordingMode: Bool { didSet { d.set(recordingMode, forKey: "recordingMode") } }
     @Published var hotKeyCode: UInt32 { didSet { d.set(Int(hotKeyCode), forKey: "hotKeyCode") } }
@@ -56,7 +58,7 @@ final class AppSettings: ObservableObject {
 
     private init() {
         d.register(defaults: [
-            "model": Self.defaultModel, "effort": "low", "autoApprove": false, "review": false,
+            "model": Self.defaultModel, "effort": "low", "autoApprove": false, "review": false, "mode": "fast",
             "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
@@ -67,6 +69,8 @@ final class AppSettings: ObservableObject {
         model = d.string(forKey: "model") ?? Self.defaultModel
         effort = d.string(forKey: "effort") ?? "low"
         autoApprove = d.bool(forKey: "autoApprove")
+        let m = d.string(forKey: "mode") ?? "fast"
+        mode = ["fast", "show", "screen"].contains(m) ? m : "fast"
         review = d.bool(forKey: "review")
         recordingMode = d.bool(forKey: "recordingMode")
         hotKeyCode = UInt32(d.integer(forKey: "hotKeyCode"))

@@ -87,7 +87,10 @@ struct PopoverView: View {
         HStack(spacing: 10) {
             MascotView(state: mascotState, height: 64)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Saarthi").font(.headline)
+                HStack(spacing: 6) {
+                    Text("Saarthi").font(.headline)
+                    modeChip
+                }
                 HStack(spacing: 5) {
                     Circle().fill(dotColor).frame(width: 8, height: 8).help(stateText)
                     Text(stateText).font(.caption).foregroundStyle(.secondary)
@@ -122,6 +125,27 @@ struct PopoverView: View {
             } label: { Image(systemName: "gearshape") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28)
         }
+    }
+
+    /// The mode as a chip: the Mac's setting, or the running task's own when it differs (a phrase
+    /// like "do it on screen", or a task from the phone). A menu to change the setting.
+    private var modeChip: some View {
+        let shown = engine.running ? (engine.taskMode ?? settings.mode) : settings.mode
+        return Menu {
+            ForEach(Modes.all, id: \.id) { m in
+                Button { settings.mode = m.id; engine.sendMode() } label: {
+                    if m.id == settings.mode { Label(m.name, systemImage: "checkmark") } else { Text(m.name) }
+                }
+            }
+            Divider()
+            Text(Modes.all.first { $0.id == settings.mode }?.why ?? "")
+        } label: {
+            Text(Modes.name(shown)).font(.caption.weight(.medium))
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Color.accentColor.opacity(0.14), in: Capsule())
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("How Saarthi works: \(Modes.name(settings.mode)). Click to change.")
     }
 
     /// Listening while the person types a task; otherwise whatever the engine is doing.
@@ -181,6 +205,15 @@ struct PopoverView: View {
         }
         if let b = engine.banner {
             Banner(color: .red, icon: "exclamationmark.triangle", text: b, button: "Dismiss") { engine.banner = nil }
+        }
+        if let p = engine.permissionNote {
+            if p.asking && engine.running {
+                Banner(color: .orange, icon: "lock.shield", text: p.text, button: "Use Screen control") {
+                    engine.switchToScreenControl() }
+            } else {
+                Banner(color: .orange, icon: "lock.shield", text: p.text, button: "Open System Settings") {
+                    Permissions.open(p.pane); engine.permissionNote = nil }
+            }
         }
     }
 
