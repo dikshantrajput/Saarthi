@@ -29,6 +29,8 @@ function log(text, cls) {
 
 function setRunning(running) {
   state.running = running;
+  $("session").hidden = !running;
+  $("main").classList.toggle("task-active", !!running);
   $("stop").hidden = !running;
   $("run").disabled = running;
   $("run").textContent = running ? "Running…" : "Run";
@@ -51,12 +53,21 @@ function attention(on) {
 
 function addPrompt(ev) {
   if (state.prompts.has(ev.pending)) return;
+  if ($("screen-dialog").open) $("screen-dialog").close();
   const tpl = $(ev.type === "confirm" ? "confirm-tpl" : "verdict-tpl");
   const node = tpl.content.firstElementChild.cloneNode(true);
   const answer = async (payload) => {
     node.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-    const r = await api("/api/answer", { pending: ev.pending, ...payload });
-    if (r.status !== 200) log(`answer not accepted: ${r.data.error || r.status}`, "err");
+    const error = node.querySelector(".answer-error");
+    error.hidden = true;
+    try {
+      const r = await api("/api/answer", { pending: ev.pending, ...payload });
+      if (r.status !== 200) throw new Error(r.data.error || "Answer was not accepted.");
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+      node.querySelectorAll("button").forEach(b => { b.disabled = false; });
+    }
   };
   let timer = null;
   if (ev.type === "confirm") {
@@ -67,9 +78,22 @@ function addPrompt(ev) {
       ? "Risky step: tap Allow or Stop task. Voice can't approve it."
       : "Or say “yes” or “no” with the mic.";
     node.querySelector(".allow").onclick = () => answer({ approved: true });
-    node.querySelector(".skip").onclick = () => {
-      const reason = prompt("Why? (the AI will try another way)", "Don't do that") || "User said no";
-      answer({ approved: false, reason });
+    const skip = node.querySelector(".skip");
+    const form = node.querySelector(".skip-form");
+    const reason = node.querySelector(".skip-reason");
+    skip.onclick = () => {
+      form.hidden = false;
+      skip.setAttribute("aria-expanded", "true");
+      reason.focus();
+    };
+    node.querySelector(".cancel-skip").onclick = () => {
+      form.hidden = true;
+      skip.setAttribute("aria-expanded", "false");
+      skip.focus();
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      answer({ approved: false, reason: reason.value.trim() || "User said no" });
     };
     node.querySelector(".deny").onclick = () => answer({ approved: false });
     const deadline = (ev.ts + ev.timeout) * 1000;
@@ -87,6 +111,7 @@ function addPrompt(ev) {
   }
   state.prompts.set(ev.pending, { node, timer });
   $("prompts").appendChild(node);
+  $("session-status").textContent = "Waiting for your response";
   attention(true);
   node.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -97,7 +122,7 @@ function removePrompt(id) {
   if (p.timer) clearInterval(p.timer);
   p.node.remove();
   state.prompts.delete(id);
-  if (state.prompts.size === 0) attention(false);
+  if (state.prompts.size === 0) { attention(false); $("session-status").textContent = "Working on your Mac"; }
 }
 
 // ---- steps in plain words, and how the task ended --------------------------------
@@ -113,6 +138,7 @@ function onStep(ev) {
     $("steps").appendChild(li);
     $("steps-empty").hidden = true;
   }
+  if (state.running) $("session-step").textContent = ev.text;
   li.className = ev.state;
   li.firstChild.textContent = STEP_ICON[ev.state] || "·";
   li.lastChild.textContent = ev.state === "dry" ? `${ev.text} (dry run: not done)` : ev.text;
@@ -207,6 +233,7 @@ function showResult(ev) {
   state.result = { ev, answer, title, kind };
   const card = $("result");
   card.className = `card result ${kind}`;
+  $("result-label").textContent = { finished: "Task completed", stopped: "Task stopped", failed: "Task failed" }[kind];
   $("result-title").textContent = `${kind === "failed" ? "⚠ " : kind === "finished" ? "✓ " : ""}${title}`;
   renderMarkdown(answer, $("result-answer"));
   $("result-resolved").hidden = !s.resolved_task;
@@ -302,6 +329,7 @@ function onTell(ev) {
     state.findings.push(ev.text);
     const card = $("result");
     card.className = "card result running";
+    $("result-label").textContent = "Working";
     $("result-title").textContent = "So far";
     renderMarkdown(state.findings.map((f) => `- ${f}`).join("\n"), $("result-answer"));
     $("result-fix").hidden = true;
@@ -361,6 +389,9 @@ function onEvent(ev) {
     case "log": log(ev.text); break;
     case "step": onStep(ev); break;
     case "task_start":
+      $("session-task").textContent = ev.task;
+      $("session-step").textContent = "Starting…";
+      $("submit-error").hidden = true;
       setRunning(true);
       state.dryRun = !!ev.dry_run;
       clearSteps();
@@ -427,29 +458,51 @@ function connect() {
 
 // ---- live screen ---------------------------------------------------------------
 
+let liveGeneration = 0;
+let shotPending = false;
+$("expand-screen").onclick = () => {
+  $("expanded-shot").src = $("screen").src;
+  $("screen-dialog").showModal();
+};
+$("close-screen").onclick = () => $("screen-dialog").close();
+
 async function refreshShot() {
+  if (shotPending) return;
+  const generation = liveGeneration;
   if (document.hidden) return;
-  const r = await fetch("/api/screen.jpg", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
-  if (!r || !r.ok) {
-    $("screen-note").textContent = r ? `Live view unavailable (${r.status}).` : "Live view: connection lost.";
-    $("screen-note").hidden = false;
-    return;
-  }
-  const url = URL.createObjectURL(await r.blob());
-  $("screen").src = url;
-  if (state.shotUrl) URL.revokeObjectURL(state.shotUrl);
-  state.shotUrl = url;
-  $("screen").hidden = false;
-  $("screen-note").hidden = true;
+  shotPending = true;
+  try {
+    const r = await fetch("/api/screen.jpg", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+    if (generation !== liveGeneration) return;
+    if (!r || !r.ok) {
+      if ($("screen-dialog").open) $("screen-dialog").close();
+      $("expand-screen").hidden = true;
+      $("screen-note").textContent = r ? `Live view unavailable (${r.status}).` : "Live view: connection lost.";
+      $("screen-note").hidden = false;
+      return;
+    }
+    const url = URL.createObjectURL(await r.blob());
+    if (generation !== liveGeneration) { URL.revokeObjectURL(url); return; }
+    $("screen").src = url;
+    if ($("screen-dialog").open) $("expanded-shot").src = url;
+    $("expand-screen").hidden = false;
+    if (state.shotUrl) URL.revokeObjectURL(state.shotUrl);
+    state.shotUrl = url;
+    $("screen").hidden = false;
+    $("screen-note").hidden = true;
+  } finally { shotPending = false; }
 }
 
 function setLive(on) {
+  liveGeneration++;
   clearInterval(state.live);
   state.live = null;
   if (on) {
     refreshShot();
     state.live = setInterval(refreshShot, 1200);
   } else {
+    if ($("screen-dialog").open) $("screen-dialog").close();
+    $("expand-screen").hidden = true;
     $("screen").hidden = true;
     $("screen-note").hidden = false;
     $("screen-note").textContent = "Turn on Live to see the Mac's screen (about one frame a second).";
@@ -685,6 +738,7 @@ async function start() {
   if (s.followups) $("followups").value = s.followups;
   if (!s.live_view) { $("live").disabled = true; $("screen-note").textContent = "Live view is turned off on the Mac."; }
   setMac(s);
+  $("session-task").textContent = s.task || "Current task";
   setRunning(s.running);
   state.turns = s.conversation || [];
   renderThread();
@@ -715,9 +769,13 @@ $("task-form").onsubmit = async (e) => {
   $("run").disabled = true;
   const via = state.viaVoice ? "voice" : "typed";
   state.viaVoice = false;
-  const r = await api("/api/task", { task, auto: $("auto").checked, dry_run: $("dry").checked, via });
+  $("submit-error").hidden = true;
+  const r = await api("/api/task", { task, auto: $("auto").checked, dry_run: $("dry").checked, via })
+    .catch(() => ({status: 0, data: {error: "Could not reach the Mac. Check the connection and retry."}}));
   if (r.status === 200) { $("task").value = ""; }
   else {
+    $("submit-error").textContent = r.data.error || "Task could not start.";
+    $("submit-error").hidden = false;
     log(`not started: ${r.data.error || r.status}`, "err");
     $("run").disabled = state.running;
     if (voice.mode !== "never") speak(`Not started. ${r.data.error || ""}`);
@@ -792,3 +850,16 @@ $("logout").onclick = async () => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && state.live) refreshShot(); });
 
 start();
+
+const remoteViews = document.querySelectorAll("[data-view]");
+const remoteNav = document.querySelector(".remote-nav");
+remoteNav.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open]");
+  if (!button) return;
+  for (const view of remoteViews) view.hidden = view.id !== button.dataset.open;
+  for (const item of remoteNav.querySelectorAll("button")) {
+    if (item === button) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
+});

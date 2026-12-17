@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101114">
+  <meta name="theme-color" content="#13211d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Saarthi">
@@ -16,7 +16,7 @@
 </head>
 <body>
   <header>
-    <div class="brand"><span id="dot" class="dot" title="connection"></span> Saarthi</div>
+    <div class="brand"><span id="dot" class="dot" title="connection"></span> Saarthi <small>REMOTE</small></div>
     <div class="right">
       <button type="button" id="mute" class="link icon" title="Spoken replies on or off" aria-pressed="false">🔈</button>
       <div id="mac" class="mac">connecting…</div>
@@ -24,12 +24,12 @@
   </header>
 
   <!-- shown until this browser is paired -->
-  <section id="pair" class="card" hidden>
+  <section id="pair" class="card pairing" hidden>
     <h2>Pair this phone</h2>
     <p>Run <code>saarthi serve --tailscale</code> on your Mac and open the pairing link it prints
        (or scan its QR code). Using the Home Screen app? Paste the link or code here:</p>
     <form id="pair-form" class="row">
-      <input id="pair-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pairing link or code">
+      <input id="pair-code" aria-label="Pairing link or code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pairing link or code">
       <button type="submit">Pair</button>
     </form>
   </section>
@@ -51,18 +51,17 @@
     </section>
     <p id="live-error" class="card live-error" hidden></p>
 
-    <!-- the conversation so far: earlier tasks from this phone, the Mac and live voice; newest at the bottom -->
-    <section id="thread" class="card thread" hidden>
-      <div class="row space">
-        <h3>Earlier in this conversation</h3>
-        <button type="button" id="thread-clear" class="link" title="Forget earlier tasks: follow-ups won't refer to them">New conversation</button>
-      </div>
-      <ol id="thread-list"></ol>
+    <section id="session" class="session" aria-label="Current task" hidden>
+      <div class="session-bar"><strong id="session-status">Working on your Mac</strong><button id="stop" class="stop" hidden>Stop task</button></div>
+      <h2 id="session-task"></h2><p id="session-step" role="status"></p>
     </section>
 
+    <section id="prompts"></section>
+
+    <div id="control-view" data-view><h1>Mac control</h1>
     <!-- how the last task ended; stays until the next one starts -->
     <section id="result" class="card result" hidden>
-      <div class="row space top">
+      <p class="result-label" id="result-label"></p><div class="row space top">
         <h3 id="result-title"></h3>
         <div class="result-buttons">
           <button type="button" id="result-copy" class="link icon" title="Copy">⧉</button>
@@ -81,7 +80,8 @@
     </section>
 
     <form id="task-form" class="card">
-      <textarea id="task" rows="3" placeholder="What should your Mac do?" enterkeyhint="send"></textarea>
+      <label class="composer-title" for="task">New task</label>
+      <textarea id="task" rows="3" placeholder="Open Notes and start a packing list…" enterkeyhint="send"></textarea>
       <div class="row">
         <label class="toggle"><input type="checkbox" id="auto"> Auto-approve safe actions</label>
         <label class="toggle"><input type="checkbox" id="dry"> Dry run</label>
@@ -94,28 +94,38 @@
       <div class="row">
         <button type="button" id="mic" class="secondary" hidden>🎤 Hold or tap to talk</button>
         <button type="button" id="live-start" class="secondary" hidden title="Talk with Saarthi: interrupt it, ask follow-ups">〰 Live</button>
-        <button type="submit" id="run" class="primary">Run</button>
+        <button type="submit" id="run" class="primary">Run task</button>
       </div>
+      <p id="submit-error" role="alert" hidden></p>
       <p id="mic-note" class="muted" hidden></p>
       <p id="task-resolved" class="resolved" hidden></p>
     </form>
 
-    <button id="stop" class="stop" hidden>■ STOP</button>
-
-    <section id="prompts"></section>
-
-    <section class="card">
+    <section class="card screen-card">
       <div class="row space">
-        <h3>Screen</h3>
+        <h3>Mac screen</h3>
         <label class="toggle"><input type="checkbox" id="live"> Live</label>
       </div>
-      <img id="screen" alt="" hidden>
+      <button id="expand-screen" class="screen-frame" type="button" aria-haspopup="dialog" aria-label="Enlarge live Mac screen" hidden>
+        <img id="screen" alt="Current Mac screen" hidden>
+        <span aria-hidden="true">⛶ Enlarge</span>
+      </button>
       <p id="screen-note" class="muted">Turn on Live to see the Mac's screen (about one frame a second).</p>
+    </section>
+
+    </div>
+    <div id="activity-view" data-view hidden><h1>Activity</h1>    <!-- the conversation so far: earlier tasks from this phone, the Mac and live voice; newest at the bottom -->
+    <section id="thread" class="card thread" hidden>
+      <div class="row space">
+        <h3>Earlier in this conversation</h3>
+        <button type="button" id="thread-clear" class="link" title="Forget earlier tasks: follow-ups won't refer to them">New conversation</button>
+      </div>
+      <ol id="thread-list"></ol>
     </section>
 
     <section class="card">
       <div class="row space">
-        <h3>Steps</h3>
+        <h3>Task steps</h3>
         <button type="button" id="clear" class="link">clear</button>
       </div>
       <ol id="steps"></ol>
@@ -126,7 +136,7 @@
       </details>
     </section>
 
-    <footer>
+    </div><div id="settings-view" data-view hidden><h1>Settings</h1><section class="card preferences"><h2>Voice &amp; replies</h2><footer>
       <button type="button" id="logout" class="link">Log out this phone</button>
       <label class="toggle">Speak
         <select id="speak-mode">
@@ -150,7 +160,7 @@
         </select>
       </label>
       <span id="version" class="muted"></span>
-    </footer>
+    </footer></section>
 
     <!-- what Saarthi keeps: the conversation (memory only) and facts you asked it to remember -->
     <details id="memory-box" class="card">
@@ -171,20 +181,33 @@
       <p id="memory-msg" class="muted" hidden></p>
       <p class="muted">Only what you ask it to remember, never passwords, codes or card numbers. Stored on the Mac.</p>
     </details>
+    </div>
+    <nav class="remote-nav" aria-label="Remote views">
+      <button data-open="control-view" aria-current="page"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M7 3v6M3 17h18m-6-3v6"/></svg>Control</button>
+      <button data-open="activity-view"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13h5l3-8 4 14 3-7h5"/></svg>Activity</button>
+      <button data-open="settings-view"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16M14 4v6M9 14v6"/></svg>Settings</button>
+    </nav>
   </main>
+
+  <dialog id="screen-dialog" aria-labelledby="screen-dialog-title">
+    <div class="screen-toolbar"><strong id="screen-dialog-title">Mac screen · Live</strong><button id="close-screen" type="button">Close</button></div>
+    <img id="expanded-shot" alt="Live view of your Mac">
+  </dialog>
 
   <template id="confirm-tpl">
     <div class="card prompt">
-      <div class="risk"></div>
+      <p class="approval-heading">Approval required</p><div class="risk"></div>
       <h3 class="intent">Allow this action?</h3>
       <details><summary class="muted">Exact step</summary><pre class="label"></pre></details>
       <div class="voice-hint muted"></div>
       <div class="countdown muted"></div>
       <div class="row">
         <button class="allow primary">Allow</button>
-        <button class="skip secondary">Skip</button>
+        <button class="skip secondary" aria-expanded="false">Skip…</button>
         <button class="deny danger">Stop task</button>
       </div>
+      <form class="skip-form" hidden><label>What should Saarthi do instead?<input class="skip-reason" placeholder="Optional instruction"></label><div class="row"><button type="button" class="cancel-skip secondary">Cancel</button><button class="primary">Skip step</button></div></form>
+      <p class="answer-error" role="alert" hidden></p>
     </div>
   </template>
 
@@ -197,6 +220,7 @@
         <button class="v-partial secondary">Partly</button>
         <button class="v-n danger">No</button>
       </div>
+      <p class="answer-error" role="alert" hidden></p>
     </div>
   </template>
 
