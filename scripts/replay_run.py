@@ -169,11 +169,11 @@ def new_script():
     ]
 
 
-def replay(script, stale_retry: bool) -> tuple[list[int], dict]:
+def replay(script, stale_retry: bool, max_steps: int = 20) -> tuple[list[int], dict]:
     ax = ReplayAX()
     ax.stale_first = not stale_retry   # the new press re-finds a stale element by itself
     client = CountingClient(script)
-    args = NS(model="fake", effort=None, max_steps=20, dry_run=False, auto=True)
+    args = NS(model="fake", effort=None, max_steps=max_steps, dry_run=False, auto=True)
     with mock.patch("saarthi.planner.time.sleep", lambda s: None), \
             mock.patch("saarthi.planner.fx.status", lambda *a, **k: None), \
             mock.patch("saarthi.tools.time.sleep", lambda s: None), \
@@ -194,6 +194,6 @@ def show(name: str, calls: list[int], info: dict) -> None:
 if __name__ == "__main__":
     which = sys.argv[1:] or ["old", "new"]
     if "old" in which:
-        show("old run's 16 calls", *replay(old_script(), stale_retry=False))
+        show("old run's 16 calls", *replay(old_script(), stale_retry=False, max_steps=16))
     if "new" in which:
         show("new 5-call plan   ", *replay(new_script(), stale_retry=True))

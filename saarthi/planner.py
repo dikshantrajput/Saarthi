@@ -17,6 +17,7 @@ import json
 import re
 import time
 
+from saarthi import automation
 from saarthi import overlay_client as fx
 from saarthi.console import ConsoleIO
 from saarthi.errors import API_RETRIES, API_TIMEOUT, FatalError
@@ -26,25 +27,68 @@ from saarthi.tools import (
     BY_ELEMENT,
     PLANNER_PROMPT,
     QUIET,
-    READ_ONLY,
     TERMINAL_APPS,
     TOOLS,
     UI_CHANGING,
     execute_tool,
     gate,
     label_for,
+    read_only_call,
 )
 
+# Show me mode (modes.py): the person watches to learn how it's done.
+SHOW_PROMPT = """
+
+Show me mode: the person is watching to see how it's done. Work through the visible app: open_app (it comes
+to the front), then press_menu, get_ui + press / fill, key, type_text. The cursor glides to each element
+before you press it, so they can follow. Use scripts (run_applescript, the calendar tool's create, move or
+delete) only to read, or after the UI route failed; then say so in tell_user ("The window didn't respond,
+so I added it directly"). The result is already on screen: no reveal needed."""
+SHOW_ME_REFUSAL = ("Not run: this is Show me mode, so do it in the app's own window where the person can follow "
+                   "(open_app, press_menu, get_ui + press / fill, key, type_text). Scripts only read, or come "
+                   "after a UI step failed (then tell_user why).")
+_SCRIPT_CHANGES = re.compile(r"\b(make|set|delete|move|save|send|create|duplicate|close|quit|click|keystroke|"
+                             r"add|remove|reply|forward)\b", re.I)
+NO_HANDOVER_YET = ("Not handed over: use look first (one screenshot of the window, then click_at), and go back "
+                   "to get_ui / read_text. use_screen only after looking didn't help.")
+BUDGET_NOTE = ("{left} model calls left for this task. Finish now with done: put what you found so far in "
+               "`answer` and say what's left in `summary`. If you're stuck on something you can't find, look "
+               "once instead.")
+BUDGET_WARN_AT = 3
+
 # A task that asks for information: it isn't finished until it's answered (done's `answer`).
-_QUESTION = re.compile(
-    r"\?\s*$|^(what|what's|whats|which|who|whose|when|where|why|how|is there|are there|do i have|did i)\b|"
-    r"\b(tell me|let me know|summari[sz]e|summary of|find|check|read|list|look up|how many|how much|"
-    r"what is|what are|batao|bata do|kya hai|kitne|kitna)\b", re.I)
+_WH = r"^(what|what's|whats|which|who|whose|when|where|why|how|is there|are there|do i have|did i|have i|has)\b"
+_INFO = (r"\b(tell me|let me know|summari[sz]e|summary of|find out|check (?:if|whether)|read|list|look up|how many|"
+         r"how much|what is|what are|did (?:he|she|they|i|we)|is there|are there|batao|bata do|kya hai|kitne|kitna)\b")
+_QUESTION = re.compile(r"\?\s*$|" + _WH + "|" + _INFO + r"|\b(find|check)\b", re.I)
+# "Can you switch that meeting to three?" is a request, not a question: a polite "can you ...?"
+# around an action. Only its words decide (_WH, _INFO), not the question mark.
+_REQUEST = re.compile(r"(?:^|[,.;:!]\s*)(?:(?:can|could|would|will)\s+(?:you|u)|please|kindly|pls)\b", re.I)
+_ACTION_FIND = re.compile(r"^(?:find|check)\b.*\b(?:and|then)\s+(?:make|draft|send|create|add|open|move|reply|"
+                          r"write|book|schedule|delete|put|set)\b", re.I)
 NO_ANSWER_WARNING = "[planner] warning: the task asks for information, but the model finished without an answer"
 
 
 def asks_for_information(task: str) -> bool:
-    return bool(_QUESTION.search((task or "").strip()))
+    from saarthi.intents import VERBS
+    from saarthi.rules import clean_command
+    raw = " ".join((task or "").split())
+    if not raw:
+        return False
+    t = clean_command(raw).rstrip("?.! ")
+    info = bool(re.search(_WH, t, re.I) or re.search(_INFO, t, re.I))
+    if _REQUEST.search(raw):
+        # a request: a question only when what's asked for is information
+        return info or (bool(re.match(r"^(?:find|check)\b", t, re.I)) and not _ACTION_FIND.match(t))
+    if _ACTION_FIND.match(t):
+        return False
+    first = t.split()[0].lower() if t.split() else ""
+    if not info and first in VERBS and first not in _INFO_VERBS:
+        return False  # "open safari?": an order said with a rising voice
+    return bool(_QUESTION.search(raw))
+
+
+_INFO_VERBS = {"read", "list", "check", "find", "look", "count", "summarize", "search", "answer"}
 
 
 FOLLOWUP_MAX_WORDS = 15
@@ -122,7 +166,7 @@ def _out(call_id: str, text: str) -> dict:
 
 
 FACT_TOOLS = {"open_app": "app", "open_url": "url", "press": "pressed", "fill": "filled", "press_menu": "menu",
-              "find_files": "files"}
+              "find_files": "files", "run_applescript": "script"}
 
 
 def _fact(name: str, a: dict, ax, out: str) -> str:
@@ -146,7 +190,42 @@ def _fact(name: str, a: dict, ax, out: str) -> str:
     if kind == "files":
         first = [ln.strip() for ln in (out or "").splitlines() if ln.strip()][:3]
         return ("files: " + ", ".join(first))[:120] if first else ""
+    if kind == "script":
+        apps = automation.apps_in(a.get("script", ""))
+        return f"scripted {', '.join(apps)}" if apps else ""
     return ""
+
+
+def _now_line(now=None) -> str:
+    import datetime as _dt
+    n = now or _dt.datetime.now().astimezone()
+    return f"Now: {n:%A %d %B %Y, %H:%M} ({n.tzname() or 'local time'})."
+
+
+def _point_at(ax, i: int) -> None:
+    """Show me mode: bring the element's app to the front and glide the cursor onto it first."""
+    try:
+        app = getattr(ax, "cache_app", "") or ""
+        if app and ax.frontmost() != app:
+            from saarthi.macos import open_app
+            open_app(app)
+            time.sleep(0.3)
+        geo = ax.rect(i)
+    except Exception:
+        return
+    if geo:
+        x, y, w, h = geo
+        fx.glide(x + w / 2, y + h / 2, min_secs=0.35, max_secs=0.9)
+        time.sleep(0.25)
+
+
+def _changes_in_background(name: str, a: dict) -> bool:
+    """A call that would change something without the person seeing the app do it."""
+    if name == "calendar":
+        return a.get("action") in ("create", "move", "delete")
+    if name == "run_applescript":
+        return bool(_SCRIPT_CHANGES.search(a.get("script", "")))
+    return False
 
 
 def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None,
@@ -170,10 +249,14 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
     io = io or ConsoleIO(args.auto)
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
                        answer="", followup="", followup_task=None, warnings=[], tells=0, tell_only_turns=0,
-                       looks=0, clicks_at=0, per_call_input=[], resolved="", facts=[])
+                       looks=0, clicks_at=0, per_call_input=[], resolved="", facts=[], changed=None,
+                       revealed=False, reveal=None, permission=None, script_calls=0)
+    mode = getattr(args, "mode", "fast") or "fast"
+    instructions = PLANNER_PROMPT + (SHOW_PROMPT if mode == "show" else "")
 
     last_ui = ui_context(ax)
-    ui_note = f"Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n{last_ui}"
+    ui_note = (f"{_now_line()} Frontmost app: {ax.frontmost()}. Running apps: {', '.join(ax.running_apps())}.\n"
+               f"{last_ui}")
     history: list = ([{"role": "user", "content": context}] if context else []) + [
         {"role": "user", "content": task}, {"role": "user", "content": ui_note}]
     kinds: dict[int, str] = {len(history) - 1: "ui"}
@@ -185,7 +268,10 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
     for step in range(1, args.max_steps + 1):
         io.checkpoint()
         t0 = time.time()
-        kw: dict = dict(model=args.model, instructions=PLANNER_PROMPT, tools=TOOLS,
+        left = args.max_steps - step + 1
+        if left == BUDGET_WARN_AT and args.max_steps > BUDGET_WARN_AT:
+            history.append({"role": "user", "content": BUDGET_NOTE.format(left=left)})
+        kw: dict = dict(model=args.model, instructions=instructions, tools=TOOLS,
                         input=trim_history(history, kinds, turn_start))
         if args.effort:
             kw["reasoning"] = {"effort": args.effort}
@@ -252,6 +338,11 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
                     log.action(route="planner", step=step, action="warning", input={}, ok=None,
                                output="question task finished without an answer")
                 continue
+            if c.name == "use_screen" and stats["looks"] == 0 and not getattr(args, "no_screen", False):
+                # Fast and Show me look first: one screenshot costs a call; the screen route costs dozens.
+                outputs.append(_out(c.call_id, NO_HANDOVER_YET))
+                stats["warnings"].append("handover_before_look")
+                continue
             if c.name == "use_screen":
                 io.step(progress(c.name, a), "ok")
                 io.say(f"    {label_for(c.name, a, ax)}")
@@ -267,9 +358,15 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
                 failed = True
                 continue
 
+            if mode == "show" and _changes_in_background(c.name, a) and not stats["failed"]:
+                outputs.append(_out(c.call_id, SHOW_ME_REFUSAL))
+                stats["warnings"].append("show_me_script_refused")
+                failed = True   # the rest of this reply (often done) waits for the UI route
+                continue
+
             label_of = ax.label_of if ax is not None else None
             shown = c.name not in NOT_A_STEP
-            if args.dry_run and c.name not in READ_ONLY:
+            if args.dry_run and not read_only_call(c.name, a):
                 io.step(progress(c.name, a, label_of), "dry")
                 io.say(f"    [dry-run] would run {label_for(c.name, a, ax)}")
                 log.action(route="planner", step=step, action=c.name, input=a, ok=None, output="dry-run")
@@ -305,10 +402,18 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
             a0 = time.time()
             image = None
             try:
+                if mode == "show" and c.name in ("press", "fill"):
+                    _point_at(ax, int(a.get("id", -1)))
                 if c.name == "look":
                     ok, out, image = _look(looker, ax, a, log, stats)
                 elif c.name == "click_at":
                     ok, out = _click_at(looker, a, log, stats)
+                elif c.name == "calendar":
+                    ok, out = _calendar(a, stats, getattr(args, "calendar", None))
+                elif c.name == "reveal":
+                    ok, out = _reveal(a, stats, getattr(args, "calendar", None))
+                elif c.name == "run_applescript":
+                    ok, out = _applescript(a, ax, io, stats)
                 else:
                     ok, out = execute_tool(c.name, a, ax)
             except FatalError:
@@ -330,6 +435,12 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
             if ok and c.name in FACT_TOOLS:
                 f = _fact(c.name, a, ax, out)
                 if f and f not in stats["facts"]:
+                    stats["facts"].append(f)
+            if ok and c.name in ("calendar", "reveal") and stats["reveal"]:
+                from saarthi.reveal import describe as describe_target
+                f = ("made in " if c.name == "calendar" and stats["changed"] else "shown: ") + \
+                    describe_target(stats["reveal"])
+                if f not in stats["facts"]:
                     stats["facts"].append(f)
             log.action(route="planner", step=step, action=c.name, input=a, ok=ok, output=out[:300],
                        secs=round(secs, 3))
@@ -356,6 +467,59 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
         history.extend(outputs)
 
     return "max_steps", final, stats
+
+
+def _calendar(a: dict, stats: dict, cal=None) -> tuple[bool, str]:
+    from saarthi import calendar_kit
+    ok, out, event = calendar_kit.run(a, cal)
+    if ok and a.get("action") in ("create", "move", "delete"):
+        stats["not_replayable"] = True   # a replay would add the event at the old date again
+    if ok and event is not None:
+        target = {"kind": "event", "app": "Calendar", "event": event}
+        stats["reveal"] = target
+        if a.get("action") in ("create", "move"):
+            stats["changed"], stats["revealed"] = target, False
+            stats["calendar_line"] = calendar_kit.result_line(a["action"], event)
+        elif a.get("action") == "show":
+            stats["revealed"] = True
+    return ok, out
+
+
+def _reveal(a: dict, stats: dict, cal=None) -> tuple[bool, str]:
+    from saarthi import reveal
+    target = reveal.target_from_tool(a)
+    if target is None:
+        return False, "reveal needs what and target (or app for what 'app')"
+    if target["kind"] == "event" and stats.get("reveal") and stats["reveal"].get("event", {}).get("id") == target.get("event_id"):
+        target = stats["reveal"]   # the event the calendar tool just made: no lookup needed
+    ok, out = reveal.show(target, calendar=cal)
+    if ok:
+        stats["reveal"], stats["revealed"] = target, True
+    return ok, out
+
+
+def _applescript(a: dict, ax, io, stats: dict) -> tuple[bool, str]:
+    """run_applescript, with Automation handled: a prompt about to show is announced (the phone can
+    offer Screen control), and a refusal (-1743) names the app and tells the model to change route."""
+    script = a.get("script", "")
+    stats["script_calls"] += 1
+    for app in automation.apps_in(script):
+        if automation.state(app) == "ask":
+            stats["permission"] = {"app": app, "state": "asking"}
+            if hasattr(io, "permission"):
+                io.permission(app, "asking")
+            break
+    ok, out = execute_tool("run_applescript", a, ax)
+    app = None if ok else automation.denied_app(script, out)
+    if app:
+        stats["permission"] = {"app": app, "state": "denied"}
+        if hasattr(io, "permission"):
+            io.permission(app, "denied")
+        io.say(f"    [automation] {automation.person_message(app)}")
+        return False, automation.denied_message(app)
+    if ok and stats.get("permission", {}) and stats["permission"].get("state") == "asking":
+        stats["permission"] = None   # they allowed it on the Mac
+    return ok, out
 
 
 def _look(looker, ax, a: dict, log, stats: dict) -> tuple[bool, str, list | None]:

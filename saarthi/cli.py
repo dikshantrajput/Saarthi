@@ -14,6 +14,8 @@ Examples:
   saarthi "open safari"
   saarthi --auto "draft an email to sam@example.com about friday"
   saarthi --dry-run "turn on do not disturb"     # show the plan, change nothing
+  saarthi --mode screen "add a meeting today at 12"   # screenshots and the mouse, step by step
+  saarthi --mode show "make a note called Groceries" # through the visible app, cursor on each button
   saarthi --screen-only "draw a cat in excalidraw"
   saarthi --forget "draft an email to sam@example.com about friday"
   saarthi serve                                  # control this Mac from your phone (see README)
@@ -54,10 +56,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="change nothing: show the matched rule/recipe, or let the AI plan with read-only tools")
 
     g = ap.add_argument_group("routes")
+    g.add_argument("--mode", choices=["fast", "show", "screen"], default=os.environ.get("SAARTHI_MODE", "fast"),
+                   help="fast: background commands and accessibility, then show the result (default). "
+                        "show: do it through the visible app, cursor on each element. screen: every step "
+                        "through screenshots and the real mouse (env SAARTHI_MODE)")
     g.add_argument("--no-rules", action="store_true", help="skip the fixed-phrase rules")
     g.add_argument("--no-recipes", action="store_true", help="don't replay or save recipes")
     g.add_argument("--no-screen", action="store_true", help="never fall back to screenshots")
-    g.add_argument("--screen-only", action="store_true", help="go straight to the screenshot route")
+    g.add_argument("--screen-only", action="store_true",
+                   help="go straight to the screenshot route, skipping even the rules (--mode screen keeps them)")
     g.add_argument("--forget", action="store_true", help="delete the saved recipe for this task and exit")
 
     g = ap.add_argument_group("models")

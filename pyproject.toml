@@ -20,6 +20,7 @@ dependencies = [
     "pillow",
     "pyobjc-framework-ApplicationServices",
     "pyobjc-framework-Cocoa",
+    "pyobjc-framework-EventKit",  # the calendar tool (saarthi/calendar_kit.py)
 ]
 
 [project.optional-dependencies]

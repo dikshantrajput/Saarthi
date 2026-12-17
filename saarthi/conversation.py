@@ -50,12 +50,15 @@ class Turn:
     rule_action: dict | None = None   # the shortcut rule's action, for again / more / less / undo
     via: str = ""
     ts: float = 0.0
+    reveal: dict | None = None        # where the result is (reveal.py): "show it to me" opens that again
+    choice: dict | None = None        # a question asked instead of running: {"kind": "calendar", "task"}
+    mode: str = ""                    # fast | show | screen (modes.py)
 
     def public(self) -> dict:
         """For the Mac app and the phone: the thread."""
         d = asdict(self)
-        d.pop("rule_action", None)
-        d.pop("facts", None)
+        for k in ("rule_action", "facts", "reveal", "choice"):
+            d.pop(k, None)
         return d
 
 
@@ -77,7 +80,8 @@ def turn_from_summary(said: str, summary: dict, memo: dict | None = None, via: s
                 followup=_trim(followup, FINAL_CHARS),
                 offer_task=_trim(summary.get("followup_task") or "", 300) if followup.endswith("?") else "",
                 facts=[_trim(f, FACT_CHARS) for f in (memo.get("facts") or [])][:MAX_FACTS],
-                rule_action=memo.get("rule_action"), via=via,
+                rule_action=memo.get("rule_action"), via=via, reveal=memo.get("reveal"),
+                choice=memo.get("choice"), mode=str(summary.get("mode") or ""),
                 ts=time.time() if now is None else now)
 
 

@@ -51,10 +51,24 @@ TOOLS = [
        "files (mdfind, ls, mkdir, cp), system (pmset, networksetup, defaults read), media (ffmpeg), "
        "clipboard (pbcopy/pbpaste), apps (open -a). Exit code 0 with no output means success.",
        {"command": {"type": "string"}, "intent": INTENT}),
-    fn("run_applescript", "Run AppleScript via osascript and return its output. Best for scriptable apps "
-       "(Notes, Mail, Calendar, Reminders, Finder, Music, Spotify, Safari, Chrome, System Events). "
-       "Check app_dictionary first if unsure of the exact commands.",
+    fn("run_applescript", "Run AppleScript via osascript and return its output. Only when there's no accessibility, "
+       "menu or shell route: each scripted app asks the person once for permission. For Apple Calendar events use "
+       "the calendar tool instead. Check app_dictionary first if unsure of the exact commands.",
        {"script": {"type": "string"}, "intent": INTENT}),
+    fn("calendar", "Apple Calendar (the Calendar app) through EventKit: no AppleScript, no date syntax to get wrong. "
+       "Times are local, 'YYYY-MM-DDTHH:MM'. create: title, start, minutes (null = 60), calendar (null = the "
+       "default). find: query (title words, or null for all) and day ('YYYY-MM-DD', null = today), or start and "
+       "end. move: id (from find or create) and the new start (keeps its length unless minutes). delete: id. "
+       "show: id (or day) opens it in the Calendar app. Not for Google Calendar: that one is in the browser.",
+       {"action": {"type": "string", "enum": ["create", "find", "move", "delete", "show"]},
+        "title": NSTR, "start": NSTR, "end": NSTR, "minutes": {"type": ["integer", "null"]}, "day": NSTR,
+        "query": NSTR, "id": NSTR, "calendar": NSTR, "intent": INTENT}),
+    fn("reveal", "Show the result to the person in the app where you did the work: what 'event' (target = the "
+       "calendar tool's id, app Calendar), 'day' (YYYY-MM-DD), 'file' (target = path, shown in Finder), 'url' "
+       "(target = the page, app = the browser you used), 'note', 'reminder', 'mail_draft' (target = its name or "
+       "subject), 'app' (just bring app to the front). Never a different service than the one you used.",
+       {"what": {"type": "string", "enum": ["event", "day", "file", "url", "note", "reminder", "mail_draft", "app"]},
+        "target": NSTR, "app": NSTR}),
     fn("app_dictionary", "Read-only. Show an app's AppleScript dictionary (commands, classes, properties). "
        "Use query to filter, e.g. app='Notes', query='note'.",
        {"app": {"type": "string"}, "query": NSTR}),
@@ -145,13 +159,16 @@ the same reply as your last action: that is safe, because if any action fails, d
 get the error. Only wait for a result first when you need to read it (an id, a file name, text).
 
 Before touching any UI, ask yourself: can a command do this directly? Choose the first route that works:
-1. One-shot commands, no UI: run_shell (CLI), run_applescript (check app_dictionary if unsure),
-   run_shortcut (see list_shortcuts), open_url with a direct URL, search URL, or deep link.
+1. One-shot commands, no UI: run_shell (CLI, `open`), run_shortcut (see list_shortcuts), open_url with a
+   direct URL, search URL, or deep link, and the calendar tool for Apple Calendar events.
 2. Menu-bar commands: list_menus (query to filter), then press_menu, or use the shortcut it shows with key.
 3. Accessibility tree: get_ui (query to filter), then press / fill by [id]. Ids only last until the next get_ui.
 4. key / type_text into the frontmost app.
-5. look (one screenshot) + click_at, only when get_ui can't find what you need; then back to 3 and 4.
-6. use_screen as the last resort: after 3 looks, or for tasks that are visual by nature.
+5. run_applescript, only when there's no accessibility, menu or shell route: every app it scripts asks the
+   person once for permission. If it fails with -1743 (not allowed), don't retry it: use 1-4 instead.
+6. look (one screenshot) + click_at, only when get_ui can't find what you need; then back to 3 and 4.
+7. use_screen, the very last resort: only after you have used look (or for tasks visual by nature, like
+   drawing or a game). Never because a task is long.
 
 Useful deep links (may vary by macOS version; fall back to open_app "System Settings"):
   x-apple.systempreferences:com.apple.wifi-settings-extension
@@ -169,8 +186,19 @@ Useful deep links (may vary by macOS version; fall back to open_app "System Sett
   Google Calendar event draft:
     https://calendar.google.com/calendar/render?action=TEMPLATE&text=<title>&dates=<YYYYMMDDTHHMMSS>/<YYYYMMDDTHHMMSS>&details=<text>
 
-If the user asks to show, point at, or highlight something, don't click it: get_ui, then highlight
+If the user asks to point at or highlight something on screen, don't click it: get_ui, then highlight
 (mark several items if asked). Then say in one sentence what you highlighted.
+
+Show the result where you did the work. After you change something in the background (added or moved an
+event, made a draft, saved a file, made a note or reminder), call reveal in the same reply as done, on the
+same app or service: the event in Calendar, the file in Finder, the draft where you made it. "Show me" /
+"show it" / "open it" means that same app or service: the conversation's "Seen:" line says which one.
+Never switch services unless the user named the other one: an event made in Apple Calendar is shown in
+the Calendar app, not Google Calendar; a Gmail draft in Gmail, not Mail; a Mail draft in Mail, not Gmail.
+
+Calendars: "calendar" means Apple Calendar (the calendar tool) unless the user said Google Calendar or a
+remembered fact says they use Google Calendar; then use the browser (the Google Calendar link below). Use
+the calendar tool's ids: find the event, then move or delete it by id. Never guess AppleScript date syntax.
 
 Questions ("tell me", "what is", "how many", "summarize", "find", "check", "read", "list"): the task is not
 finished until you have answered it. Put the information itself in done's `answer`, in short markdown:
@@ -210,8 +238,9 @@ Reading: use read_text for pages, emails and documents (it returns the text in r
 get_ui; get_ui is for finding things to click. A list view (inbox, search results, a folder) often holds
 enough already (sender, subject, a snippet): read it once and answer from it; open single items only
 when the list isn't enough. Prefer a URL that lands straight on what you need (a search URL), then
-wait about 2 seconds and read_text in the same reply. Scriptable apps (Mail, Notes, Calendar, Reminders)
-can usually answer with one run_applescript, with no UI at all.
+wait about 2 seconds and read_text in the same reply. Apple Calendar: the calendar tool's find. Mail,
+Notes and Reminders can answer with one run_applescript (each asks the person once for permission) when
+reading their window with read_text would take several steps.
 
 Talking while you work: tasks longer than a couple of steps feel slow in silence. In the SAME reply as
 your next actions (never on its own), add tell_user: a milestone when you get closer to what they want,
@@ -246,13 +275,18 @@ preferences): use them when they apply."""
 
 READ_ONLY = {"app_dictionary", "list_shortcuts", "find_files", "list_menus", "get_ui", "read_text", "wait",
              "use_screen", "highlight", "clear_highlights", "tell_user", "look"}
-NO_ASK = READ_ONLY | {"open_app", "open_url", "media_key"}   # never prompt for these (unless risky)
-UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut", "click_at"}
+NO_ASK = READ_ONLY | {"open_app", "open_url", "media_key", "reveal"}   # never prompt for these (unless risky)
+UI_CHANGING = {"open_app", "open_url", "press", "press_menu", "fill", "key", "run_shortcut", "click_at", "reveal"}
 QUIET = {"get_ui", "read_text", "list_menus", "app_dictionary", "list_shortcuts", "find_files", "wait", "look"}  # no status pill
 BY_ELEMENT = {"press", "fill", "highlight"}  # take an [id] from the latest UI list
 # Where the agent itself runs: never read their windows (they can hold secrets, e.g. a .env in an editor).
 TERMINAL_APPS = {"Terminal", "iTerm2", "Code", "Visual Studio Code", "Cursor", "Warp", "Ghostty",
                  "Alacritty", "kitty", "WezTerm", "Hyper", "Python"}
+
+
+def read_only_call(name: str, a: dict) -> bool:
+    """Changes nothing: runs even in a dry run, and needs no approval."""
+    return name in READ_ONLY or (name == "calendar" and a.get("action") == "find")
 
 
 def label_for(name: str, a: dict, ax) -> str:
@@ -269,7 +303,7 @@ def gate(io, name: str, a: dict, ax) -> tuple[bool, str | None]:
     label = label_for(name, a, ax)
     label_of = ax.label_of if ax is not None else None
     risk = risk_reason(name, a, label_of)
-    if risk or name not in NO_ASK:
+    if risk or not (name in NO_ASK or read_only_call(name, a)):
         approved, reason = io.confirm(label, risk, describe(name, a, label_of))
         if not approved:
             return False, reason

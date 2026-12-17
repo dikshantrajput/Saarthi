@@ -117,9 +117,32 @@ def describe(name: str, a: dict, label_of=None) -> str:
         s = "Look at the screen"
     elif name == "click_at":
         s = "Click on the screen"
+    elif name == "calendar":
+        s = _calendar_intent(a)
+    elif name == "reveal":
+        s = f"Show it in {a.get('app') or REVEAL_APP.get(a.get('what') or '', 'the app')}"
     else:
         s = f"Run {name.replace('_', ' ')}"
     return as_question(s)
+
+
+REVEAL_APP = {"event": "Calendar", "day": "Calendar", "file": "Finder", "note": "Notes", "reminder": "Reminders",
+              "mail_draft": "Mail"}
+
+
+def _calendar_intent(a: dict) -> str:
+    action = a.get("action") or ""
+    title = _q(a.get("title") or "an event")
+    start = str(a.get("start") or "").replace("T", " at ")
+    if action == "create":
+        return f"Add {title} to your calendar" + (f" on {start}" if start else "")
+    if action == "move":
+        return f"Move the event to {start}" if start else "Move the event"
+    if action == "delete":
+        return "Delete the event from your calendar"
+    if action == "show":
+        return "Show it in Calendar"
+    return "Check your calendar"
 
 
 def describe_screen(name: str, inp: dict) -> str:
@@ -173,6 +196,10 @@ def place_of(name: str, a: dict) -> str | None:
         return _app_in_script(a.get("script", ""))
     if name == "run_shortcut":
         return "Shortcuts"
+    if name == "calendar":
+        return "Calendar"
+    if name == "reveal":
+        return a.get("app") or REVEAL_APP.get(a.get("what") or "") or None
     return a.get("app") or None
 
 
@@ -225,4 +252,6 @@ def progress(name: str, a: dict, label_of=None) -> str:
         return "Switching to screenshots"
     if name == "look":
         return "Looking at the screen"
+    if name == "calendar" and a.get("action") == "find":
+        return "Checking your calendar"
     return progressive(describe(name, a, label_of))

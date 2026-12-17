@@ -32,6 +32,11 @@ class RunLog:
         self._img: Image.Image | None = None
         self._img_idx = 0
         self._shots = 0
+        self._marks: list[str] = []      # what was done on the current screenshot, for its caption
+        self._sent = 0                   # the last screenshot handed to on_frame
+        # on_frame(jpeg bytes, n, caption): each finished screenshot with its marks drawn on it, e.g.
+        # to the phone (session.RemoteIO.frame). Set by the pipeline; None = only saved to disk.
+        self.on_frame = None
         (self.dir / "task.txt").write_text(f"{model}\n{task}\n")
 
     def action(self, **rec) -> None:
@@ -50,6 +55,7 @@ class RunLog:
     def mark(self, name: str, inp: dict) -> None:
         if self._img is None:
             return
+        self._marks.append(name.replace("_", " "))
         d = ImageDraw.Draw(self._img)
         for x, y in [inp[k] for k in ("start_coordinate", "coordinate") if k in inp]:
             d.ellipse((x - 9, y - 9, x + 9, y + 9), outline="red", width=3)
@@ -62,6 +68,16 @@ class RunLog:
     def flush_markers(self) -> None:
         if self._img is not None:
             self._img.save(self.dir / f"step_{self._img_idx:03d}.png")
+            if self.on_frame is not None and self._sent != self._img_idx:
+                self._sent = self._img_idx
+                buf = io.BytesIO()
+                self._img.save(buf, format="JPEG", quality=70)
+                caption = ", ".join(dict.fromkeys(self._marks)) or "looked"
+                try:
+                    self.on_frame(buf.getvalue(), self._img_idx, caption)
+                except Exception:
+                    pass  # a phone that went away never breaks the run
+            self._marks = []
 
     @property
     def screenshots(self) -> int:
