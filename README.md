@@ -50,6 +50,7 @@ saarthi "open safari"                                   # rule, no AI
 saarthi "volume 30"
 saarthi --auto "make a note called Groceries with milk and eggs"
 saarthi --dry-run "turn on do not disturb"              # shows the plan, changes nothing
+saarthi --mode screen "add a meeting today at 12"       # Fast (default), Show me or Screen control
 saarthi --screen-only "draw a cat in excalidraw"        # straight to screenshots
 saarthi --screen claude "..."                           # Claude computer use for the screen route
 saarthi-report                                          # pass rate, time and cost per route and model
@@ -63,6 +64,19 @@ ask even with `--auto`, and need an explicit `y`:
 - delete key combos
 
 Run `saarthi --help` for every option.
+
+### Modes
+
+How a task is done, set in the Mac app (Settings → General → How Saarthi works), per phone, or with `--mode`:
+- **Fast** (default): works in the background, then shows the result where the work was done (the new event
+  opens in Calendar.app: "Added — 12:00 today."). Some apps ask once for permission to be controlled.
+- **Show me**: does it in the app in front of you, the overlay cursor moving to each button first.
+- **Screen control**: screenshots and the real mouse. No app permissions, works in any app, slower and
+  costs more. Recommended on the phone: every step shows up there with the click marked.
+
+Say "use the screen", "show me how" or "do it quickly" in a task to override the mode for that task.
+"Show it to me" opens the last result in the same app. A plain "add it to my calendar" asks once whether
+you mean Apple or Google Calendar and remembers the answer. Details: [docs/mac-app.md](docs/mac-app.md#how-saarthi-works-fast-show-me-screen-control).
 
 ### Menu-bar app
 
@@ -205,6 +219,7 @@ Mac only; `SAARTHI_CONFIG_DIR` moves it), and the AI gets them with tasks they r
 - watch the screen
 - approve risky steps
 - press **STOP**
+- pick a mode for the phone (Screen control shows every step as a marked screenshot)
 
 To try it at home first, `saarthi serve --lan` works on the same Wi-Fi with no setup.
 

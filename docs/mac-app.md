@@ -58,7 +58,37 @@ SAARTHI_DEV_PYTHON=$PWD/.venv/bin/python macapp/.build/debug/Saarthi
 
 When started this way from a terminal, macOS credits the terminal's permissions, not the app's.
 
-## Keep permissions across rebuilds: the saarthi-dev certificate
+## Keep permissions across rebuilds
+
+macOS remembers Accessibility, Screen Recording, Automation and Calendar permission against the
+app's *designated requirement*. An ad-hoc build's requirement is its exact code hash, so every
+rebuild looks like a new app and asks again. `scripts/build_app.sh` signs with a real identity
+instead ([scripts/signing.sh](../scripts/signing.sh) picks it):
+
+1. the Apple Development certificate with SHA-1 `9628493BE2C2AA63333D97EFD885E9A7D2D00842`
+   (set `SAARTHI_SIGN_SHA1` to use another one);
+2. else the first valid code-signing identity whose name has no email address in it (Xcode's
+   personal-team certificates carry one and change when they renew), such as `saarthi-dev` below;
+3. else ad hoc, with a loud warning that permissions will reset.
+
+The app and the bundled Python are signed with a requirement that survives rebuilds:
+
+```
+identifier "dev.saarthi.app" and anchor apple generic and certificate leaf[subject.OU] = "<team>"
+```
+
+(the Python with `dev.saarthi.python`). The build prints the identity and requirement at the end.
+Check it:
+
+```bash
+codesign -dv --verbose=2 dist/Saarthi.app 2>&1 | grep -E 'Identifier|Authority|TeamIdentifier|Signature'
+codesign -d -r- dist/Saarthi.app
+```
+
+`Signature=adhoc` or `cdhash H"..."` in the requirement means it fell back to ad hoc. To clean up
+grants made to old ad-hoc builds, see [troubleshooting](troubleshooting.md#permissions-asked-again-after-every-rebuild).
+
+### No Apple Development certificate: make saarthi-dev
 
 Do this once on the Mac where you build.
 
@@ -77,7 +107,7 @@ Do this once on the Mac where you build.
    ```bash
    security find-identity -v -p codesigning | grep saarthi-dev    # should print one line
    ```
-6. Run `scripts/build_app.sh`. It now prints `Signing (self-signed "saarthi-dev")`.
+6. Run `scripts/build_app.sh`. Without the Apple Development certificate it now signs with `saarthi-dev`.
 
 The first time `codesign` uses the key, macOS asks for your login password. Click **Always Allow**.
 
@@ -115,13 +145,45 @@ no restart:
 | Screen Recording | only the screenshot route | opens Privacy & Security → Screen & System Audio Recording. Turn on **Saarthi**. If macOS offers **Quit & Reopen**, click it. |
 | Microphone | optional: talking to Saarthi | asks once (Allow). If you said no, it opens Privacy & Security → Microphone. |
 | Speech Recognition | only with Apple's recognizer (Settings → Voice) | asks once; shown only when that's chosen |
+| Calendar | adding, moving and finding events without driving Calendar.app | asks once (Allow Full Access). |
 | OpenAI API key | anything beyond fixed phrases like "volume 30" | opens Settings. The key is stored in your Keychain. |
+
+Each line says in one sentence why it's needed.
 
 **What the engine sees** shows the same two checks made from inside the engine process. They should
 match the app's. If they don't, see [Troubleshooting](#troubleshooting).
 
-Apps that Saarthi drives with AppleScript (Notes, Mail, Music, System Events) each ask once, the
-first time a task uses them. Click **Allow**.
+**Control your apps.** macOS asks separately for every app Saarthi scripts (Calendar, Notes, Mail,
+Reminders, Music, Finder, System Events, browsers), and there is no way to approve them all at once
+(only an MDM profile can). So setup has one button, **Allow Saarthi to control your apps**. It asks
+each installed app in turn, skips the ones already allowed, and shows a checklist (allowed / turned off /
+not asked yet). Click **OK** on each prompt. The same checklist is in **Settings → General → App
+permissions**, with **Open System Settings** for any you turned off.
+
+Most tasks don't need these at all: Saarthi prefers routes that need no Automation (EventKit for
+Calendar, `open`, Accessibility clicks), and keeps AppleScript as a last resort. If an app is turned off
+mid-task, the result says which one and offers the System Settings pane, and the task tries another
+route instead of failing.
+
+## How Saarthi works: Fast, Show me, Screen control
+
+**Settings → General → How Saarthi works** (also the chip at the top of the popover):
+
+| Mode | What it does | Why pick it |
+|---|---|---|
+| **Fast** (default) | Works in the background (EventKit, AppleScript, Accessibility), then opens the result where it did the work: the event in Calendar.app, the note in Notes. | Fastest and cheapest. Some apps ask once for permission. |
+| **Show me** | Does it in the app in front of you; the overlay cursor moves to each button before clicking. | To follow along or learn the steps. |
+| **Screen control** | Every step through screenshots and the real mouse. | No app permissions, works in any app; slower (about 5–10 s a step) and costs more. |
+
+- A phrase in the task overrides the setting for that task: "use the screen", "show me how", "do it
+  quickly". Fixed rules ("volume 30") stay instant in every mode.
+- Screen control needs Accessibility and Screen Recording. If one is missing it says which and offers
+  the pane; it never quietly falls back to another mode.
+- While a task waits for an app-permission prompt in Fast, the popover offers **Use Screen control**.
+- The result's receipt starts with the mode: "Screen control · 6 steps · 48 s". `summary.json` records it.
+- **Dry run** is separate and works in every mode. CLI: `saarthi --mode fast|show|screen` (or
+  `SAARTHI_MODE`). `--screen-only` is Screen control that also skips the fixed rules.
+- Tasks from the phone use the phone's own mode ([remote.md](remote.md#modes)); they don't change the Mac's.
 
 ## Using it
 

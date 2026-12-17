@@ -211,6 +211,28 @@ voice. Start on the Mac, then say "and send it to Rahul" on the phone ten minute
   `POST /api/conversation {"clear": true}`; `POST /api/memory {"op": "add" | "edit" | "remove" | "clear" |
   "list", "text", "id"}`. The audit log records a clear or a memory change, never the fact's text.
 
+## Modes
+
+The chip at the top right shows how this phone's tasks run: **Fast**, **Show me** or **Screen control**
+(the same three as the Mac, [mac-app.md](mac-app.md#how-saarthi-works-fast-show-me-screen-control)). Tap it
+for the list, each with a one-line why. The choice is kept per phone and sent with each of its tasks. It
+never changes the Mac's own setting, and tasks typed on the Mac keep using that.
+
+- **One-time card.** While the Mac is in Fast and this phone hasn't chosen, a card suggests Screen
+  control: you can watch every step here, and it never stops for app permissions on the Mac (slower,
+  costs a bit more). **Use Screen control** or **Keep Fast**; it doesn't come back on that phone.
+- **Watching a Screen control task.** Live view turns on for the task, and each step adds its screenshot
+  with the click marked and a caption ("Step 3 · click New Event"). Tap a thumbnail to look back.
+- **Permission prompts.** If a Fast task makes the Mac ask for permission to control an app, the phone
+  shows it with **Switch to Screen control**, which stops the task and runs it again that way (also offered
+  after a task ended because an app was turned off). Or approve the prompt on the Mac.
+- The result's receipt starts with the mode: "Screen control · 6 steps · 48 s".
+- API: `/api/state` has `mode`, `mode_chosen`, `mac_mode`, `mode_card` and `modes` (id, name, why,
+  recommended). `POST /api/mode {"mode": "fast" | "show" | "screen"}` or `{"card": "seen"}`;
+  `POST /api/task` accepts `"mode"`; `POST /api/switch {"mode": "screen"}` reruns the running task.
+  Events: `mode`, `frame` (`n`, `caption`, `url` → `GET /api/frame/<id>.jpg`, the last 40 kept) and
+  `permission` (`app`, `state`: asking | denied, `text`).
+
 ## Push alerts (optional)
 
 To get an alert when an approval is waiting or a task finishes, even with the page closed:
