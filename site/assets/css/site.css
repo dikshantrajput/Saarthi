@@ -470,7 +470,8 @@ h1 em { font-style: italic; color: var(--accent); font-weight: 500; }
 
 /* ============================== COMPARE ============================== */
 .table-wrap { overflow-x: auto; margin-top: 26px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
-.compare { width: 100%; border-collapse: collapse; font-size: 16px; min-width: 560px; }
+.compare { width: 100%; border-collapse: collapse; font-size: 16px; }
+@media (max-width: 560px) { .compare { font-size: 14px; } .compare th, .compare td { padding: 10px 8px; } }
 .compare th, .compare td { text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .compare thead th { font-size: 14px; color: var(--ink-2); background: var(--surface-2); }
 .compare thead th:nth-child(2) { color: var(--accent); }
@@ -512,13 +513,14 @@ h1 em { font-style: italic; color: var(--accent); font-weight: 500; }
 .sys-r span:first-child { flex: 2; }
 .sys-r .pri { flex: none; padding: 6px 12px; box-shadow: 0 0 0 3px #FF9F0A; }
 .illus { font-size: 13px; color: var(--ink-2); margin: 0; }
-.dev { margin-top: 30px; background: var(--ink); color: var(--bg); border-radius: var(--radius); padding: clamp(20px, 3vw, 32px); }
+.dev { margin-top: 30px; background: #161B45; color: #F2EDE4; border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(20px, 3vw, 32px); }
 .dev h3 { font-family: var(--serif); font-size: 26px; font-weight: 600; margin-bottom: 8px; }
-.dev .small { color: color-mix(in srgb, var(--bg) 80%, transparent); }
+.dev .small { color: #C9CBE0; }
+.dev a { color: #E9B651; }
 .dev a { color: var(--gold); }
 .dev code { background: rgba(255,255,255,.12); color: inherit; }
 .code { position: relative; margin: 14px 0; }
-.code pre { margin: 0; background: rgba(0,0,0,.35); border-radius: 12px; padding: 18px; overflow-x: auto; font: 14px/1.7 var(--mono); }
+.code pre { margin: 0; background: #0B0E26; color: #F2EDE4; border-radius: 12px; padding: 48px 18px 18px; overflow-x: auto; font: 14px/1.7 var(--mono); }
 .code pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
 .copy { position: absolute; top: 10px; right: 10px; font: inherit; font-size: 13px; font-weight: 700; background: var(--gold); color: #1A1030; border: 0; border-radius: 8px; padding: 6px 12px; min-height: 32px; cursor: pointer; }
 .coming { margin-top: 20px; border: 2px dashed var(--gold); border-radius: var(--radius); padding: 18px 22px; }
