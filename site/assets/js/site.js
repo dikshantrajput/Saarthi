@@ -493,7 +493,7 @@ $$("[data-tabs]").forEach((root) => {
   tabs.forEach((t, i) => {
     t.addEventListener("click", () => select(t, false));
     t.addEventListener("keydown", (e) => {
-      const k = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      const k = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
       if (k === undefined) return;
       e.preventDefault();
       select(tabs[(k + tabs.length) % tabs.length], true);

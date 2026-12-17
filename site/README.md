@@ -19,7 +19,7 @@ real host would. To see real-host numbers, serve with compression: `npx serve -l
 index.html              the page: every section, in order
 assets/css/site.css     palette (light and dark), layout, the mock-ups, reduced motion
 assets/js/site.js       theme toggle, tabs, copy button, VIDEOS (the video slots), the animated demos
-assets/fonts/           Fraunces (headings), Atkinson Hyperlegible Next (text), JetBrains Mono (code); OFL
+assets/fonts/           Geist (text, headings), Geist Mono (labels, code), Fraunces (the italic accent); OFL. Atkinson is kept for tools/og.html
 assets/img/mascot/      the pony's seven states, from macapp/Resources/Mascot (AVIF + WebP)
 assets/img/shots/       real screenshots of the phone page (tools/phone-shots.mjs)
 assets/img/stills/      frames of the hero mock-up (tools/render-og.mjs)

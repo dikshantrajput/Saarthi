@@ -54,20 +54,18 @@ for (const [name, sc] of Object.entries(scenes)) {
   if (sc.typed) await page.fill('#task', sc.typed);
   await page.waitForTimeout(900);
   await page.evaluate(() => { document.getElementById('dot').className = 'dot on'; });
-  if (name === 'approve') await page.evaluate(() => document.querySelector('.prompt')?.scrollIntoView({ block: 'start' }));
-  else await page.evaluate(() => scrollTo(0, 0));
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${OUT}/phone-${name}.png`, clip: { x: 0, y: name === 'approve' ? await page.evaluate(() => scrollY) : 0, width: 390, height: 520 } });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: `${OUT}/phone-${name}.png` });
   console.log(name, await page.evaluate(() => document.body.innerText.slice(0, 300).replace(/\n+/g, ' | ')));
   await ctx.close();
 }
 await browser.close();
-// PNG (390x520 at 2x) -> 600x800 WebP and AVIF, as the page expects.
+// PNG (390x844 at 2x) -> 600x1298 WebP and AVIF, as the page expects.
 execFileSync('python3', ['-c', `
 from PIL import Image
 import os
 for n in ['ask', 'result', 'approve']:
     p = os.path.join(${JSON.stringify(OUT)}, f'phone-{n}.png')
-    im = Image.open(p).convert('RGB').resize((600, 800), Image.LANCZOS)
+    im = Image.open(p).convert('RGB').resize((600, 1298), Image.LANCZOS)
     im.save(p[:-4] + '.webp', quality=80, method=6); im.save(p[:-4] + '.avif', quality=55); os.remove(p)
 `]);

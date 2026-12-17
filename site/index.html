@@ -3,34 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Saarthi: you say where, it drives. A Mac agent you can run from your phone</title>
+<title>Saarthi — the voice and keyboard agent for your Mac</title>
 <meta name="description" content="Saarthi does tasks on your Mac from plain words, typed or spoken, at your desk or from your phone. It takes the cheapest route first, skips screenshots when it can, and asks before anything risky. Free, MIT licensed, runs on your own OpenAI key.">
-<meta name="theme-color" content="#F3F2EE" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0E1230" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FCFBF8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0F24" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <!-- SITE_URL: tools/set-domain.sh adds the canonical link and absolute og:url/og:image here -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Saarthi">
-<meta property="og:title" content="Saarthi: you say where, it drives">
-<meta property="og:description" content="A Mac agent you can run from your phone. Cheapest route first, no screenshots unless it has to look, and risky steps wait for your tap.">
-<meta property="og:image" content="assets/img/og.png">
+<meta property="og:title" content="Saarthi — give your Mac something to do">
+<meta property="og:description" content="Speak or type a request. Saarthi works through your Mac apps and asks before risky steps. A paired phone can supervise tasks remotely.">
+<meta property="og:image" content="assets/img/launch-preview.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Saarthi's pony mascot beside a phone asking “Send to Rahul?” with an Allow button.">
+<meta property="og:image:alt" content="Saarthi’s desktop demo showing an inbox and the request to read three unread emails.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Saarthi: you say where, it drives">
-<meta name="twitter:description" content="A Mac agent you can run from your phone. Cheapest route first, and risky steps wait for your tap.">
-<meta name="twitter:image" content="assets/img/og.png">
+<meta name="twitter:title" content="Saarthi — give your Mac something to do">
+<meta name="twitter:description" content="An open-source Mac agent for voice and typed tasks, with optional phone control.">
+<meta name="twitter:image" content="assets/img/launch-preview.jpg">
 <link rel="icon" href="assets/img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/img/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
-<link rel="preload" href="assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/css/site.css">
-<script>
-  // Theme before first paint: a saved choice, else the system's.
-  try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
-</script>
+<link rel="preload" href="assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/launch.css">
+<script src="assets/js/launch.js" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -47,527 +43,135 @@
   "softwareHelp": "https://github.com/dikshantrajput/Saarthi#readme"
 }
 </script>
-<script src="assets/js/site.js" defer></script>
-</head>
-<body>
+</head><body id="top">
 <a class="skip" href="#main">Skip to content</a>
-
-<header class="top">
-  <div class="wrap top-in">
-    <a class="brand" href="#top" aria-label="Saarthi, back to top">
-      <picture><source srcset="assets/img/logo.webp" type="image/webp"><img src="assets/img/logo.png" alt="" width="32" height="32"></picture>
-      <span>Saarthi</span>
-    </a>
-    <nav aria-label="Sections">
-      <ul>
-        <li><a href="#how">How it works</a></li>
-        <li><a href="#uses">Use cases</a></li>
-        <li><a href="#privacy">Privacy</a></li>
-        <li><a href="#install">Install</a></li>
-      </ul>
-    </nav>
-    <div class="top-actions">
-      <button type="button" class="theme-btn" id="theme-btn" aria-label="Switch to dark theme" title="Light or dark">
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path class="sun" d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.66-5.66 1.41-1.41M4.93 19.07l1.41-1.41m0-11.32L4.93 4.93m14.14 14.14-1.41-1.41M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"/><path class="moon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
-      </button>
-      <a class="btn btn-small" href="#install">Download</a>
-    </div>
-  </div>
-  <div class="route-progress" aria-hidden="true"><span></span></div>
+<header><a class="wordmark" href="#top"><img src="assets/img/logo.webp" alt="">Saarthi</a>
+<nav aria-label="Site"><a href="#uses">Use cases</a><a href="#how">How it works</a><a href="#remote">Phone remote</a><a href="#privacy">FAQ</a></nav>
+<div class="header-end"><a class="header-icon" href="#mac-demo" title="Play the voice demo" aria-label="Play the voice demo"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg></a><a class="header-icon" href="https://github.com/dikshantrajput/Saarthi" title="Source code" aria-label="View Saarthi source code"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg></a><a class="get" href="#install">Get Saarthi ↓</a><button id="menu" aria-expanded="false" aria-controls="mobile-menu">Menu</button></div>
 </header>
-
+<nav id="mobile-menu" hidden aria-label="Mobile navigation"><a href="#how">How it works</a><a href="#remote">Phone remote</a><a href="#uses">Use cases</a><a href="#privacy">FAQ</a></nav>
 <main id="main">
-
-<!-- ============================== HERO ============================== -->
-<section class="hero" id="top" aria-labelledby="hero-title">
-  <div class="wrap hero-in">
-    <div class="hero-copy">
-      <p class="eyebrow"><span class="pin" aria-hidden="true"></span>A Mac agent you can drive from your phone</p>
-      <h1 id="hero-title">You say where.<br><em>It drives.</em></h1>
-      <p class="lede">Ask in plain words, at your desk or from your phone. Saarthi takes the quickest route there, and waits for your tap before anything it can't undo.</p>
-      <div class="ctas">
-        <a class="btn" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
-          Download for Mac
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/dikshantrajput/Saarthi">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path class="fill" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.1-1.47-1.1-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
-          Source on GitHub
-        </a>
-      </div>
-      <p class="fine">Free and open source (MIT). Apple Silicon, macOS 13 or later. Runs on your own OpenAI key.</p>
+<section class="hero" id="desktop">
+  <div class="hero-copy">
+    <h1>Give your Mac <br><em>something to do.</em></h1>
+    <p>Speak a request. Saarthi finds its way through your apps,<br class="wide"> from the first click to the final answer.</p>
+    <a class="button primary" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">↓ &nbsp; Download for Mac</a>
+    <small>Open source · Apple Silicon · macOS 13+</small>
+  </div>
+  <figure id="mac-demo" class="voice-demo" aria-labelledby="voice-demo-title">
+    <figcaption class="vd-heading"><div><p class="label">Interactive voice demo</p><h2 id="voice-demo-title">Say it. Watch your Mac work.</h2></div>
+      <button type="button" id="vd-mic" hidden>Use my voice</button></figcaption>
+    <fieldset class="vd-options"><legend>Choose a spoken task</legend>
+      <label><input type="radio" name="voice-example" value="report" checked><span>Find a report</span></label>
+      <label><input type="radio" name="voice-example" value="draft"><span>Draft an email</span></label>
+      <label><input type="radio" name="voice-example" value="note"><span>Make a note</span></label>
+      <label><input type="radio" name="voice-example" value="youtube"><span>Play YouTube</span></label>
+      <label><input type="radio" name="voice-example" value="figure"><span>Draw a figure</span></label>
+      <label><input type="radio" name="voice-example" value="blog"><span>Explain a passage</span></label>
+      <label><input type="radio" name="voice-example" value="volume"><span>Adjust volume</span></label>
+    </fieldset>
+    <div class="vd-monitor"><div class="vd-stage">
+      <img id="vd-screen" src="assets/voice-demo/report-poster.webp" width="1440" height="900" alt="Saarthi’s menu-bar popover showing the completed report task beside Preview">
+      <video id="vd-film" width="1440" height="900" playsinline preload="none" hidden aria-label="Staged Mac desktop demonstration with narrated voice command"></video></div>
+      <button type="button" id="vd-expand" aria-label="View full Mac desktop" aria-haspopup="dialog">⛶ <span>Full screen</span></button>
     </div>
-
-    <figure class="hero-demo">
-      <div class="vslot" data-video="hero">
-        <div class="stage demo" data-demo="hero" role="img" aria-label="Animated demo: on a phone, someone types “find the project report and email it to Rahul”. On the Mac, the pony mascot glides along a drawn route to Project-Report.pdf, then a new email to Rahul is written with the file attached. The phone asks “Send the email to Rahul with Project-Report.pdf attached?”. Allow is tapped, and the email is sent.">
-          <div class="mac">
-            <div class="mac-bar"><span class="apple" aria-hidden="true"></span><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span class="mac-bar-right"><img class="menu-pony" src="assets/img/logo.png" alt="" width="14" height="14"><span class="clock">9:41</span></span></div>
-            <div class="desk">
-              <div class="win finder">
-                <div class="win-bar"><i></i><i></i><i></i><span>Documents</span></div>
-                <div class="files">
-                  <div class="file"><span class="ficon sheet"></span>Budget-2026.xlsx</div>
-                  <div class="file"><span class="ficon folder"></span>Trip photos</div>
-                  <div class="file target" data-target="file"><span class="ficon pdf"></span>Project-Report.pdf</div>
-                  <div class="file"><span class="ficon doc"></span>Notes.txt</div>
-                  <div class="file"><span class="ficon pdf"></span>Invoice-Nov.pdf</div>
-                  <div class="file"><span class="ficon key"></span>Slides.key</div>
-                </div>
-              </div>
-              <div class="win mail">
-                <div class="win-bar"><i></i><i></i><i></i><span>New Message</span></div>
-                <div class="mail-row"><span>To:</span><b class="mail-to"></b></div>
-                <div class="mail-row"><span>Subject:</span><b class="mail-subj"></b></div>
-                <div class="mail-body"><span class="mail-text"></span></div>
-                <div class="mail-foot"><span class="chip-file"><span class="ficon pdf"></span>Project-Report.pdf</span><span class="send" data-target="send">Send</span></div>
-              </div>
-              <div class="ov-pill" aria-hidden="true"></div>
-              <div class="ov-box" aria-hidden="true"><span></span></div>
-              <svg class="trail" aria-hidden="true"><path class="route"/><path class="ink"/></svg>
-              <div class="ripple" aria-hidden="true"></div>
-              <picture><source srcset="assets/img/mascot/working.avif" type="image/avif"><img class="rider" src="assets/img/mascot/working.webp" alt="" width="264" height="260"></picture>
-              <i class="rider-badge" aria-hidden="true"></i>
-              <div class="sent-toast" aria-hidden="true">✓ Sent</div>
-            </div>
-          </div>
-
-          <div class="phone">
-            <div class="phone-ui">
-              <div class="p-head"><span><i class="p-dot"></i>Saarthi</span><span class="p-mac">Finder</span></div>
-              <div class="p-card p-result">
-                <div class="p-res-title">✓ Sent the project report to Rahul.</div>
-                <div class="p-receipt">planner · no screenshots</div>
-              </div>
-              <div class="p-card p-form">
-                <div class="p-input"><span class="p-typed"></span><i class="caret"></i></div>
-                <div class="p-row"><span class="p-btn p-mic">🎤</span><span class="p-btn p-run">Run</span></div>
-              </div>
-              <div class="p-stop">■ STOP</div>
-              <div class="p-card p-prompt">
-                <div class="p-risk">⚠ Risky step: tap Allow or Stop task.</div>
-                <div class="p-intent">Send the email to Rahul with Project-Report.pdf attached?</div>
-                <div class="p-row"><span class="p-btn p-allow">Allow</span><span class="p-btn">Skip</span><span class="p-btn p-deny">Stop task</span></div>
-                <i class="tap" aria-hidden="true"></i>
-              </div>
-              <ol class="p-steps"></ol>
-            </div>
-          </div>
+    <div class="vd-console">
+      <div class="vd-transcript"><div class="vd-speaker"><span class="vd-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Voice command</div>
+        <div class="vd-quotes">
+          <q data-quote="report">Find the final quarterly report and open it.</q>
+          <q data-quote="draft" aria-hidden="true">Draft an email to Priya and attach the final report.</q>
+          <q data-quote="note" aria-hidden="true">Make a note for Friday’s design review. Bring the mockups, check the launch checklist, and share the quarterly report.</q>
+          <q data-quote="youtube" aria-hidden="true">Play a mountain landscape film on YouTube.</q>
+          <q data-quote="figure" aria-hidden="true">Draw a triangle with a circle inside it.</q>
+          <q data-quote="blog" aria-hidden="true">Explain the key idea in this blog post and highlight the passage.</q>
+          <q data-quote="volume" aria-hidden="true">Set my Mac’s volume to forty percent.</q>
         </div>
       </div>
-      <figcaption>Animated mock-up with made-up names and files. <button type="button" class="demo-toggle" data-for="hero" aria-pressed="false">Pause</button></figcaption>
-    </figure>
-  </div>
-</section>
-
-<!-- ============================== DIFFERENTIATORS ============================== -->
-<section class="band" id="why" aria-labelledby="why-title">
-  <div class="wrap">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>What's different</p>
-    <h2 id="why-title">Four things it does that most computer agents don't</h2>
-
-    <div class="cards">
-      <!-- A: phone -->
-      <article class="card feature">
-        <div class="vslot" data-video="phone">
-          <div class="mini demo" data-demo="phone" role="img" aria-label="A phone cycling through four things it can do with the Mac: run a task, approve a risky step with a tap, watch the Mac's screen, and hear the answer read out.">
-            <div class="phone small">
-              <div class="phone-ui">
-                <div class="p-head"><span><i class="p-dot"></i>Saarthi</span><span class="p-mac">Calendar</span></div>
-                <div class="scene" data-scene="run">
-                  <div class="p-card"><div class="p-input"><span class="p-typed">what's on my calendar today</span></div><div class="p-row"><span class="p-btn p-run">Run</span></div></div>
-                  <ol class="p-steps static"><li class="ok"><i>✓</i>Opening your calendar</li><li class="run"><i>◌</i>Reading today</li></ol>
-                </div>
-                <div class="scene" data-scene="approve">
-                  <div class="p-card p-prompt show">
-                    <div class="p-risk">⚠ Risky step: tap Allow or Stop task. Voice can't approve it.</div>
-                    <div class="p-intent">Delete old-notes.txt from the Desktop?</div>
-                    <div class="p-row"><span class="p-btn p-allow">Allow</span><span class="p-btn">Skip</span><span class="p-btn p-deny">Stop task</span></div>
-                    <i class="tap" aria-hidden="true"></i>
-                  </div>
-                </div>
-                <div class="scene" data-scene="watch">
-                  <div class="p-card"><div class="p-row between"><b>Screen</b><span class="p-toggle on">Live</span></div>
-                    <div class="p-screen"><span class="ps-win"></span><span class="ps-trail"></span><span class="ps-dot"></span></div>
-                    <div class="p-note">About one frame a second.</div>
-                  </div>
-                </div>
-                <div class="scene" data-scene="hear">
-                  <div class="p-card p-result show">
-                    <div class="p-res-title">Today</div>
-                    <ul class="p-answer"><li>10:00 Design review</li><li>1:30 Lunch with Meera</li><li>6:00 Badminton</li></ul>
-                    <div class="p-speaking"><i></i><i></i><i></i><i></i> “Three things today. First, design review at ten.”</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <ol class="scene-tabs" aria-hidden="true"><li data-scene="run">Run</li><li data-scene="approve">Approve</li><li data-scene="watch">Watch</li><li data-scene="hear">Hear</li></ol>
-          </div>
-        </div>
-        <h3>From your phone, anywhere</h3>
-        <ul class="ticks">
-          <li>Run tasks by typing, by voice, or in a live conversation</li>
-          <li>Approve risky steps with a deliberate tap: a spoken “yes” never counts</li>
-          <li>Watch the Mac's screen, about a frame a second</li>
-          <li>Hear the answer read out, not the steps</li>
-        </ul>
-        <p class="note">Private over <a href="https://tailscale.com">Tailscale</a> (your own encrypted network) or your home Wi-Fi. There's no Saarthi server in between.</p>
-      </article>
-
-      <!-- B: route ladder -->
-      <article class="card feature">
-        <div class="vslot" data-video="ladder">
-          <div class="mini demo ladder-demo" data-demo="ladder" role="img" aria-label="The route ladder. “volume 30” matches a shortcut rule on the first rung: 0.4 seconds, no AI, no screenshots. “make a note called Groceries” goes to the third rung, reading the app's structure without screenshots. “draw a cat in Excalidraw” goes down to full screen control. A screenshot-only agent starts every step from a screenshot and a model call.">
-            <div class="task-chip"><span class="tc-text">volume 30</span></div>
-            <ol class="ladder">
-              <li data-rung="1"><b>Shortcut rules</b><span>instant · no AI</span></li>
-              <li data-rung="2"><b>Saved recipes</b><span>replays a run that worked</span></li>
-              <li data-rung="3"><b>The app's structure</b><span>buttons and text · no screenshots</span></li>
-              <li data-rung="4"><b>One look</b><span>a single screenshot, at most 3 a task</span></li>
-              <li data-rung="5"><b>Full screen control</b><span>screenshots + mouse · last resort</span></li>
-            </ol>
-            <div class="receipts">
-              <p class="receipt good"><span class="r-label">Saarthi</span><code class="r-good">rules · 0.4 s · no AI · no screenshots</code></p>
-              <p class="receipt slow"><span class="r-label">Screenshot-only</span><code>screenshot → model call → click → screenshot → …</code></p>
-            </div>
-          </div>
-        </div>
-        <h3>Fast, because it doesn't look unless it has to</h3>
-        <p>Each task starts at the cheapest rung and only steps down when that can't do the job:</p>
-        <ol class="rungs">
-          <li><b>Shortcut rules:</b> fixed phrases like “volume 30”, “dark mode on”, “open Safari”. Milliseconds, no AI.</li>
-          <li><b>Saved recipes:</b> a task it finished before replays in about a second, no model call.</li>
-          <li><b>The app's structure:</b> buttons, fields and page text through macOS Accessibility, so no screenshot. Usually 5–30 s.</li>
-          <li><b>A single look</b> when Accessibility can't see the target: one screenshot of the window.</li>
-          <li><b>Full screen control</b> last: screenshots plus mouse and keyboard, 30 s or more.</li>
-        </ol>
-        <p class="note">The receipt above is from a real run: <code>volume 30</code> took 0.43 s.</p>
-      </article>
-
-      <!-- C: talk -->
-      <article class="card feature">
-        <div class="vslot" data-video="talk">
-          <div class="mini demo talk-demo" data-demo="talk" role="img" aria-label="A live voice conversation. You ask to read your first three unread emails; Saarthi says it's getting your inbox, then tells you who the first email is from. You say “reply to the second one saying I'll call tomorrow”, and Saarthi understands which email you mean. Then “volume to 40”, “a little more”, and the volume goes to 50.">
-            <div class="live-pill"><img src="assets/img/logo.png" alt="" width="20" height="20"><span class="lp-state">listening</span><span class="lp-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
-            <ol class="chat"></ol>
-          </div>
-        </div>
-        <h3>Talk to it like a person</h3>
-        <ul class="ticks">
-          <li>Live voice you can interrupt: “no wait” stops it talking, “stop” stops the task</li>
-          <li>It speaks the answer, never the clicks: “Here's Magnus Carlsen.”</li>
-          <li>Short progress lines on long tasks: “Getting your inbox”, “Found 3 unread”</li>
-          <li>Follow-ups: “do it for me”, “reply to the second one”, “a little more”</li>
-        </ul>
-        <p class="note">English, Hindi and Hinglish.</p>
-      </article>
-
-      <!-- D: in charge -->
-      <article class="card feature">
-        <div class="vslot" data-video="charge">
-          <div class="mini demo charge-demo" data-demo="charge" role="img" aria-label="A spoken task appears with “Heard you. Running in 3 s” and Cancel and Run now buttons, counting down. Then a risky step asks “Delete old-notes.txt from the Desktop?” with Allow and Reject, and a red Stop button is always available.">
-            <div class="pop">
-              <div class="pop-field"><span>turn on do not disturb</span></div>
-              <div class="countdown-bar"><span class="cd-text">Heard you. Running in <b class="cd-n">3</b> s…</span><span class="mbtn">Cancel</span><span class="mbtn primary">Run now</span><i class="cd-fill"></i></div>
-              <div class="ask">
-                <div class="ask-q"><span class="warn">⚠</span> Delete old-notes.txt from the Desktop?</div>
-                <div class="ask-x">Exact step ›</div>
-                <div class="ask-btns"><span class="mbtn">Reject</span><span class="mbtn primary">Allow</span></div>
-              </div>
-              <div class="stop-btn">■ Stop</div>
-              <div class="logline"><code>runs/2026-…/actions.jsonl</code><span>every action, on your Mac</span></div>
-            </div>
-          </div>
-        </div>
-        <h3>You stay in charge</h3>
-        <ul class="ticks">
-          <li>A spoken task waits 3 s with <b>Cancel</b> and <b>Run now</b>, so a misheard one never runs</li>
-          <li>Send, delete, buy, <code>rm</code>, <code>sudo</code>: always asks, even on auto-approve, and needs a click</li>
-          <li><b>Dry run</b> shows the plan and changes nothing</li>
-          <li>Stop from anywhere: the Stop button (⌘.), say “stop”, the phone's STOP, or push the mouse into a screen corner</li>
-          <li>Every action is logged on your Mac</li>
-        </ul>
-      </article>
+      <div class="vd-transport"><button type="button" id="vd-play">▶ Play example</button><span id="vd-status" role="status">Ready to play</span></div>
     </div>
+    <dialog id="vd-dialog" aria-label="Full desktop preview"><button type="button" id="vd-close">Close preview ✕</button></dialog>
+  </figure>
+</section>
+<section class="section" id="how"><div class="section-head"><p class="label">Using Saarthi</p><h2>Small requests.<br> Real work.</h2></div>
+<div class="workflow">
+<article><img class="feature-art" src="assets/img/shortcut-study.webp" alt="" loading="lazy"><div class="feature-copy"><h3>One shortcut.</h3><p>Press Option + Space to type, or hold it to speak. Ask in English, Hindi, or Hinglish from any app.</p></div></article>
+<article><img class="feature-art" src="assets/img/recipe-study.webp" alt="" loading="lazy"><div class="feature-copy"><h3>Saved steps.</h3><p>Confirm a successful run to save a recipe. Give the same request again and Saarthi can replay it without a model call.</p></div></article>
+<article><img class="feature-art" src="assets/img/approval-study.webp" alt="" loading="lazy"><div class="feature-copy"><h3>Your approval.</h3><p>Sending an email or deleting a file pauses for your decision. Review the action or stop from the floating strip.</p></div></article></div></section>
+<section class="task-gallery section" id="uses" aria-labelledby="gallery-title">
+  <div class="gallery-heading"><p class="label">Use cases</p><h2 id="gallery-title">What would you ask<br>your Mac to do?</h2></div>
+  <fieldset class="gallery-select"><legend>Choose an example</legend>
+    <label><input type="radio" name="gallery" value="calendar" checked><span>Plan your day</span></label>
+    <label><input type="radio" name="gallery" value="draft"><span>Draft a reply</span></label>
+    <label><input type="radio" name="gallery" value="sound"><span>Adjust your Mac</span></label>
+    <label><input type="radio" name="gallery" value="draw"><span>Sketch an idea</span></label>
+  </fieldset>
+  <div class="case case-calendar">
+    <div class="case-copy"><p class="label">Calendar</p><h3>“Add a design review tomorrow at noon.”</h3><p>Saarthi creates the event in your chosen calendar. Say “show it to me” to open the result in the app.</p></div>
+    <figure class="case-stage"><div class="case-sheet agenda"><header><span class="date-tile">FRI<b>18</b></span><div><small>December</small><strong>Friday’s schedule</strong></div></header><div class="time-row"><time>11 AM</time><span></span></div><div class="time-row"><time>12 PM</time><b>Design review</b></div><div class="time-row"><time>1 PM</time><span></span></div></div><figcaption>Illustrated example</figcaption></figure>
+  </div>
+  <div class="case case-draft">
+    <div class="case-copy"><p class="label">Mail</p><h3>“Reply to the second one. Friday works for me.”</h3><p>After an inbox summary, Saarthi can use your follow-up to find the right thread and write a reply. Sending waits for your approval.</p></div>
+    <figure class="case-stage"><div class="case-sheet draft"><small>Reply draft</small><strong>Re: Dinner on Friday?</strong><p>To　Priya Shah</p><blockquote>Friday works for me. See you then!</blockquote><div class="case-status">●　Waiting for approval</div></div><figcaption>Illustrated example</figcaption></figure>
+  </div>
+  <div class="case case-sound">
+    <div class="case-copy"><p class="label">System controls</p><h3>“Volume to forty. A little more.”</h3><p>Set the volume, nudge it up, or say “undo.” These fixed commands run on your Mac without a model call.</p></div>
+    <figure class="case-stage"><div class="case-sheet sound"><small>Output volume</small><strong>50<span>%</span></strong><div class="meter"><i></i></div><p>40% → 50%</p></div><figcaption>Illustrated example</figcaption></figure>
+  </div>
+  <div class="case case-draw">
+    <div class="case-copy"><p class="label">Screen control</p><h3>“Draw a cat in Excalidraw.”</h3><p>For visual tasks, Saarthi can look at the canvas and use the pointer. Follow the drawing as it takes shape.</p></div>
+    <figure class="case-stage"><div class="case-sheet sketch"><small>Drawing canvas</small><canvas id="cat-sketch" width="500" height="250" role="img" aria-label="A hand-drawn cat with pointed ears and whiskers"></canvas></div><figcaption>Illustrated example</figcaption></figure>
   </div>
 </section>
-
-<!-- ============================== HOW IT WORKS ============================== -->
-<section id="how" aria-labelledby="how-title">
-  <div class="wrap">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>How it works</p>
-    <h2 id="how-title">One task, from asking to done</h2>
-    <ol class="steps4">
-      <li>
-        <figure class="shot">
-          <picture><source srcset="assets/img/shots/phone-ask.avif" type="image/avif"><img src="assets/img/shots/phone-ask.webp" alt="Saarthi's phone page with the task “read my first 3 unread emails and tell me” typed in the box, and the Run button." width="390" height="520" loading="lazy" decoding="async"></picture>
-        </figure>
-        <h3><span class="num">1</span>Ask</h3>
-        <p>On the Mac, press <kbd>⌥</kbd><kbd>Space</kbd> and type, or hold it and speak. On your phone, type, tap 🎤, or start a live call.</p>
-      </li>
-      <li>
-        <figure class="shot ladder-shot" aria-hidden="true">
-          <ol class="ladder compact">
-            <li class="dim"><b>Shortcut rules</b><span>no match</span></li>
-            <li class="dim"><b>Saved recipes</b><span>none yet</span></li>
-            <li class="lit"><b>The app's structure</b><span>chosen</span></li>
-            <li class="dim"><b>One look</b><span>if needed</span></li>
-            <li class="dim"><b>Full screen control</b><span>last resort</span></li>
-          </ol>
-        </figure>
-        <h3><span class="num">2</span>It picks the cheapest route</h3>
-        <p>A fixed phrase runs at once. A task it has done before replays. Anything else goes to the planner, which reads the app's buttons and text instead of taking screenshots.</p>
-      </li>
-      <li>
-        <figure class="shot mac-shot" aria-hidden="true">
-          <div class="ms-win"><div class="win-bar"><i></i><i></i><i></i><span>Inbox</span></div>
-            <div class="ms-rows"><span></span><span class="hl"></span><span></span><span></span></div>
-          </div>
-          <div class="ms-pill">Reading the first email</div>
-          <svg class="ms-trail" viewBox="0 0 200 120" preserveAspectRatio="none"><path d="M180 12 C 140 30, 120 60, 70 58"/></svg>
-          <span class="ms-ripple"></span>
-        </figure>
-        <h3><span class="num">3</span>It acts, and shows you where</h3>
-        <p>A trail follows the pointer, a ripple marks each click, and a box outlines what it's about to touch. The steps read like a person wrote them: “Reading the first email”.</p>
-      </li>
-      <li>
-        <figure class="shot">
-          <picture><source srcset="assets/img/shots/phone-result.avif" type="image/avif"><img src="assets/img/shots/phone-result.webp" alt="Saarthi's phone page showing the answer: three unread emails summarised in a list, with a receipt line underneath." width="390" height="520" loading="lazy" decoding="async"></picture>
-        </figure>
-        <h3><span class="num">4</span>You approve, or it finishes and tells you</h3>
-        <p>Risky steps wait for your click or tap. At the end you get the answer itself, spoken if you asked by voice, and a receipt: route, time, model calls, screenshots.</p>
-      </li>
-    </ol>
-  </div>
+<section class="companion section" aria-labelledby="companion-title">
+  <div><p class="label">On-screen companion</p><h2 id="companion-title">See what Saarthi is doing.</h2><p class="companion-intro">The pony in the floating strip changes as your task moves along.</p></div>
+  <ul class="poses">
+    <li><img loading="lazy" src="assets/img/mascot/listening.webp" alt=""><strong>Listening</strong><span>Taking your request</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/thinking.webp" alt=""><strong>Thinking</strong><span>Choosing the next step</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/working.webp" alt=""><strong>Working</strong><span>Acting in your app</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/paused.webp" alt=""><strong>Waiting</strong><span>Needs your approval</span></li>
+  </ul>
 </section>
-
-<!-- ============================== MASCOT ============================== -->
-<section class="band" id="pony" aria-labelledby="pony-title">
-  <div class="wrap">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>The pony</p>
-    <h2 id="pony-title">You can tell what it's doing at a glance</h2>
-    <p class="section-lede">The pony sits in your menu bar and in the popover. It changes pose with every state, so you know what Saarthi is doing without reading anything.</p>
-    <ul class="states">
-      <li class="st st-idle"><div class="st-art"><picture><source srcset="assets/img/mascot/idle.avif" type="image/avif"><img src="assets/img/mascot/idle.webp" alt="" width="193" height="260" loading="lazy" decoding="async"></picture></div><b>Idle</b><span>Ready. It turns to face your pointer.</span></li>
-      <li class="st st-listening"><div class="st-art"><i class="rings" aria-hidden="true"><i></i><i></i><i></i></i><picture><source srcset="assets/img/mascot/listening.avif" type="image/avif"><img src="assets/img/mascot/listening.webp" alt="" width="168" height="260" loading="lazy" decoding="async"></picture></div><b>Listening</b><span>Hearing you speak, or reading what you type.</span></li>
-      <li class="st st-thinking"><div class="st-art"><i class="orbit" aria-hidden="true"></i><picture><source srcset="assets/img/mascot/thinking.avif" type="image/avif"><img src="assets/img/mascot/thinking.webp" alt="" width="148" height="260" loading="lazy" decoding="async"></picture><i class="spark s1" aria-hidden="true"></i><i class="spark s2" aria-hidden="true"></i></div><b>Thinking</b><span>A model call is choosing the next step.</span></li>
-      <li class="st st-working"><div class="st-art"><i class="speed" aria-hidden="true"><i></i><i></i><i></i></i><picture><source srcset="assets/img/mascot/working.avif" type="image/avif"><img src="assets/img/mascot/working.webp" alt="" width="264" height="260" loading="lazy" decoding="async"></picture></div><b>Working</b><span>Running a step.</span></li>
-      <li class="st st-paused"><div class="st-art"><picture><source srcset="assets/img/mascot/paused.avif" type="image/avif"><img src="assets/img/mascot/paused.webp" alt="" width="168" height="260" loading="lazy" decoding="async"></picture><i class="badge" aria-hidden="true"></i></div><b>Paused</b><span>Waiting for your answer.</span></li>
-      <li class="st st-error"><div class="st-art"><picture><source srcset="assets/img/mascot/error.avif" type="image/avif"><img src="assets/img/mascot/error.webp" alt="" width="156" height="260" loading="lazy" decoding="async"></picture><i class="badge" aria-hidden="true">!</i></div><b>Error</b><span>Something failed. The card says what to try.</span></li>
-      <li class="st st-done"><div class="st-art"><picture><source srcset="assets/img/mascot/done.avif" type="image/avif"><img src="assets/img/mascot/done.webp" alt="" width="161" height="260" loading="lazy" decoding="async"></picture><i class="badge" aria-hidden="true">✓</i><i class="spark s1" aria-hidden="true"></i><i class="spark s2" aria-hidden="true"></i></div><b>Done</b><span>Finished, with the result on the card.</span></li>
-    </ul>
-    <p class="note center">In the menu bar, a dot on its head says the same: blue while working, orange while it waits for you, red after an error.</p>
-  </div>
-</section>
-
-<!-- ============================== USE CASES ============================== -->
-<section id="uses" aria-labelledby="uses-title">
-  <div class="wrap">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>Use cases</p>
-    <h2 id="uses-title">Things you can hand it today</h2>
-
-    <div class="tabs" data-tabs>
-      <div class="tablist" role="tablist" aria-label="Use cases">
-        <button role="tab" id="t-mail" aria-controls="p-mail" aria-selected="true">Read and reply to email</button>
-        <button role="tab" id="t-file" aria-controls="p-file" aria-selected="false" tabindex="-1">Find a file and send it</button>
-        <button role="tab" id="t-music" aria-controls="p-music" aria-selected="false" tabindex="-1">Music and volume</button>
-        <button role="tab" id="t-form" aria-controls="p-form" aria-selected="false" tabindex="-1">Fill a form</button>
-        <button role="tab" id="t-read" aria-controls="p-read" aria-selected="false" tabindex="-1">Summarize a page</button>
-        <button role="tab" id="t-bus" aria-controls="p-bus" aria-selected="false" tabindex="-1">From the bus</button>
-      </div>
-
-      <div class="tabpanel" role="tabpanel" id="p-mail" aria-labelledby="t-mail" tabindex="0">
-        <div class="uc">
-          <div class="uc-win" aria-hidden="true">
-            <div class="win-bar"><i></i><i></i><i></i><span>Inbox (3 unread)</span></div>
-            <ul class="inbox"><li class="unread"><b>City Library</b><span>Your renewal is due Friday</span></li><li class="unread hl"><b>Priya Shah</b><span>Dinner on Friday?</span></li><li class="unread"><b>Kabir</b><span>Photos from the trip</span></li><li><b>Bank alerts</b><span>Statement ready</span></li></ul>
-          </div>
-          <div class="uc-log">
-            <p class="uc-task">“read my first 3 unread emails, then reply to the second one saying I'll call tomorrow”</p>
-            <ol class="log">
-              <li>Opening your unread emails</li><li>Reading the first email</li><li>Reading the second email</li><li>Reading the third email</li>
-              <li class="say">“First one's from City Library, about your renewal.”</li>
-              <li>Replying to Priya Shah</li>
-              <li class="need">⚠ Send the reply to Priya Shah? <em>needs a click</em></li>
-            </ol>
-            <p class="uc-note">It reads with the window's text, not screenshots. The follow-up “the second one” works because it keeps the last few tasks.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="tabpanel" role="tabpanel" id="p-file" aria-labelledby="t-file" tabindex="0" hidden>
-        <div class="uc">
-          <div class="uc-win" aria-hidden="true">
-            <div class="win-bar"><i></i><i></i><i></i><span>Downloads</span></div>
-            <div class="files small"><div class="file"><span class="ficon pdf"></span>GST-Invoice-Oct.pdf</div><div class="file target on"><span class="ficon pdf"></span>GST-Invoice-Nov.pdf</div><div class="file"><span class="ficon sheet"></span>Expenses.xlsx</div></div>
-          </div>
-          <div class="uc-log">
-            <p class="uc-task">“find the GST invoice from last month and email it to Rahul”</p>
-            <ol class="log">
-              <li>Searching your files</li><li>Found GST-Invoice-Nov.pdf</li><li>Writing a new email to Rahul</li><li>Attaching the invoice</li>
-              <li class="need">⚠ Send the email to Rahul with GST-Invoice-Nov.pdf attached? <em>needs a click</em></li>
-            </ol>
-            <p class="uc-note">Tip: say “remember that Rahul is rahul@example.com” once, and it knows who you mean.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="tabpanel" role="tabpanel" id="p-music" aria-labelledby="t-music" tabindex="0" hidden>
-        <div class="uc">
-          <div class="uc-win vol" aria-hidden="true">
-            <div class="win-bar"><i></i><i></i><i></i><span>Now playing</span></div>
-            <div class="np"><span class="art"></span><div><b>Lo-fi morning</b><span>Playlist</span></div></div>
-            <div class="volbar"><span style="--v:.6"></span></div>
-          </div>
-          <div class="uc-log">
-            <p class="uc-task">By voice: “pause” · “next” · “volume to 40” · “a little more” · “again” · “undo”</p>
-            <ol class="log">
-              <li>volume 40 <span class="rc">rules · no AI</span></li><li>a little more → 50 <span class="rc">no AI</span></li><li>again → 60 <span class="rc">no AI</span></li><li>undo → 50 <span class="rc">no AI</span></li><li>next <span class="rc">rules · no AI</span></li>
-            </ol>
-            <p class="uc-note">These are shortcut rules: they run at once, with no model call and no cost. They work in Spotify, Music, or whatever is playing in the browser.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="tabpanel" role="tabpanel" id="p-form" aria-labelledby="t-form" tabindex="0" hidden>
-        <div class="uc">
-          <div class="uc-win" aria-hidden="true">
-            <div class="win-bar"><i></i><i></i><i></i><span>Contact us</span></div>
-            <div class="form"><label>Name<span class="in">Asha Verma</span></label><label>Email<span class="in">asha@example.com</span></label><label>Message<span class="in tall">Please call me back about my order.</span></label><span class="fbtn">Submit</span></div>
-          </div>
-          <div class="uc-log">
-            <p class="uc-task">“fill in this contact form with my name and email, and ask them to call me back about my order”</p>
-            <ol class="log">
-              <li>Finding the form fields</li><li>Typing your name</li><li>Typing your email</li><li>Writing the message</li>
-              <li class="need">Press Submit? <em>asks first unless auto-approve is on</em></li>
-            </ol>
-            <p class="uc-note">Fields are found by their labels, and it types where the cursor is. It never reads or types into password fields.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="tabpanel" role="tabpanel" id="p-read" aria-labelledby="t-read" tabindex="0" hidden>
-        <div class="uc">
-          <div class="uc-win" aria-hidden="true">
-            <div class="win-bar"><i></i><i></i><i></i><span>A long article</span></div>
-            <div class="article"><b></b><span></span><span></span><span></span><span class="s"></span><span></span><span></span></div>
-          </div>
-          <div class="uc-log">
-            <p class="uc-task">“summarize this page”</p>
-            <div class="answer-card"><b>Answer</b><ul><li>The city is adding 40 km of cycle lanes by 2028.</li><li>The first phase starts in March, near the old market.</li><li>Residents can comment until 15 January.</li></ul><code>planner · no screenshots</code></div>
-            <p class="uc-note">You get the answer itself, not “done”. Copy it, or have it read aloud.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="tabpanel" role="tabpanel" id="p-bus" aria-labelledby="t-bus" tabindex="0" hidden>
-        <div class="uc">
-          <div class="uc-win phone-mini" aria-hidden="true">
-            <div class="phone small"><div class="phone-ui">
-              <div class="p-head"><span><i class="p-dot"></i>Saarthi</span><span class="p-mac">Mail</span></div>
-              <div class="p-card p-result show"><div class="p-res-title">Unread from Priya</div><ul class="p-answer"><li>Dinner on Friday? Asks if 8 works.</li></ul></div>
-              <div class="p-card"><div class="p-input"><span class="p-typed">reply saying 8 is perfect</span></div></div>
-            </div></div>
-          </div>
-          <div class="uc-log">
-            <p class="uc-task">On the bus, earbuds in, Live on: “anything from Priya?” … “reply saying 8 is perfect”</p>
-            <ol class="log">
-              <li>Checking your inbox</li><li class="say">“One from Priya: dinner on Friday, she asks if 8 works.”</li><li>Replying to Priya</li>
-              <li class="need">⚠ Send the reply? <em>tap Allow on the phone</em></li>
-            </ol>
-            <p class="uc-note">Your Mac stays at home, awake and online. Keep the page open: on an iPhone, locking the phone ends a live call.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================== WHO ============================== -->
-<section class="band" id="who" aria-labelledby="who-title">
-  <div class="wrap">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>Who it's for</p>
-    <h2 id="who-title">For people who'd rather say it than click it</h2>
-    <div class="who">
-      <article class="who-card">
-        <div class="who-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="15" y="5" width="18" height="38" rx="4"/><path d="M21 37h6"/></svg></div>
-        <h3>When you're away from your desk</h3>
-        <p>On the bus, in a meeting, on the sofa. Send the file you forgot, check what came in, reply in a sentence. Your Mac does it at home; you approve from your pocket.</p>
-      </article>
-      <article class="who-card">
-        <div class="who-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="18" y="6" width="12" height="22" rx="6"/><path d="M11 22a13 13 0 0 0 26 0M24 35v7M17 42h14"/></svg></div>
-        <h3>When typing and clicking is hard</h3>
-        <p>For wrists with RSI, for eyes that tire of small text, for a parent who'd rather just ask. Hold one key and speak. Answers are read aloud. In English, Hindi or Hinglish, and names you list stay spelled right.</p>
-        <p class="small">And risky steps still wait for a tap, so a TV in the background can't send or delete anything.</p>
-      </article>
-      <article class="who-card">
-        <div class="who-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M8 12h32v24H8z"/><path d="m14 20 5 4-5 4M23 29h9"/></svg></div>
-        <h3>When you want to script it</h3>
-        <p>It's a command too: <code>saarthi "volume 30"</code>, <code>--dry-run</code>, <code>--auto</code>. Every run leaves JSON logs, <code>saarthi-report</code> shows time and cost per route and model, and the menu-bar app talks to the engine in JSON lines.</p>
-      </article>
-    </div>
-    <p class="note center">Honest limits: it works best with common apps (Mail in the browser, Notes, Finder, System Settings, Music), it isn't a screen reader, and it needs the Mac awake and online.</p>
-  </div>
-</section>
-
-<!-- ============================== COMPARE ============================== -->
-<section id="compare" aria-labelledby="compare-title">
-  <div class="wrap narrow">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>Compare</p>
-    <h2 id="compare-title">Saarthi and screenshot-only agents</h2>
-    <div class="table-wrap">
-      <table class="compare">
-        <caption class="sr-only">Saarthi compared with computer-use agents that work only from screenshots</caption>
-        <thead><tr><th scope="col">What</th><th scope="col">Saarthi</th><th scope="col">Screenshot-only agents</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Phone remote</th><td><span class="yes">Yes</span> run, approve, watch, stop, live voice</td><td><span class="vary">Varies</span></td></tr>
-          <tr><th scope="row">Routes without screenshots</th><td><span class="yes">Yes</span> rules, recipes, then the app's structure</td><td><span class="no">No</span> each step starts from a screenshot</td></tr>
-          <tr><th scope="row">Instant rules, no AI</th><td><span class="yes">Yes</span> volume, brightness, dark mode, apps, media, web search</td><td><span class="no">No</span> each step is a model call</td></tr>
-          <tr><th scope="row">Approvals for risky steps</th><td><span class="yes">Always</span> even on auto; a click or tap, never voice</td><td><span class="vary">Varies</span></td></tr>
-          <tr><th scope="row">Runs on your own API key</th><td><span class="yes">Yes</span> OpenAI; no Saarthi account</td><td><span class="vary">Varies</span></td></tr>
-          <tr><th scope="row">Local logs</th><td><span class="yes">Yes</span> every action, on your Mac</td><td><span class="vary">Varies</span></td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="note">“Screenshot-only agents” means the approach, not any one product. “Varies” means it depends on which one you use.</p>
-  </div>
-</section>
-
-<!-- ============================== PRIVACY FAQ ============================== -->
-<section class="band" id="privacy" aria-labelledby="privacy-title">
-  <div class="wrap narrow">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>Privacy and safety</p>
-    <h2 id="privacy-title">The plain answers</h2>
-    <div class="faq">
-      <details open>
+<section class="section desktop-voice"><div><p class="label">Live voice</p><h2>A conversation<br> with your Mac.</h2><p>Start Live with ⌥ ⇧ Space. Interrupt, ask a follow-up, or switch apps while Saarthi works.</p><a class="text-link" href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/mac-app.md#live-voice">Explore voice on Mac ↗</a></div>
+<div class="voice-stage"><div class="voice-console"><div class="voice-top"><img src="assets/img/logo.webp" alt=""><b>Saarthi Live</b><span>Sample session</span></div><div class="voice-wave" aria-hidden="true"><i style="--h:8%"></i><i style="--h:15%"></i><i style="--h:22%"></i><i style="--h:15%"></i><i style="--h:35%"></i><i style="--h:46%"></i><i style="--h:23%"></i><i style="--h:35%"></i><i style="--h:55%"></i><i style="--h:77%"></i><i style="--h:45%"></i><i style="--h:35%"></i><i style="--h:85%"></i><i style="--h:100%"></i><i style="--h:65%"></i><i style="--h:32%"></i><i style="--h:55%"></i><i style="--h:83%"></i><i style="--h:47%"></i><i style="--h:26%"></i><i style="--h:62%"></i><i style="--h:82%"></i><i style="--h:40%"></i><i style="--h:27%"></i><i style="--h:50%"></i><i style="--h:33%"></i><i style="--h:17%"></i><i style="--h:29%"></i><i style="--h:19%"></i><i style="--h:9%"></i><i style="--h:13%"></i><i style="--h:6%"></i></div><div class="dialogue"><p class="user-line">Read my unread emails.</p><p class="reply-line"><img src="assets/img/logo.webp" alt="Saarthi">Priya asks if Friday at eight works for dinner.</p><p class="user-line">Draft a reply saying I’ll be there.</p></div></div></div></section>
+<section id="remote" class="remote section"><div class="remote-copy"><p class="label">Also on your phone</p><h2>Take the controls with you.</h2>
+<p class="lead">Pair your browser over Tailscale. Give your Mac a task, check its screen about once a second, and answer approval requests wherever you are.</p>
+<div class="remote-chapters" role="group" aria-label="Jump to a moment in the film">
+  <button type="button" data-at="10.46"><span class="chapter-symbol" aria-hidden="true">◖))</span><span><b>Speak your request</b><small>Start the task from the bus.</small></span><time>0:10</time></button>
+  <button type="button" data-at="16.96"><span class="chapter-symbol" aria-hidden="true">▣</span><span><b>Watch the live screen</b><small>Follow the PDF from Finder to the draft.</small></span><time>0:17</time></button>
+  <button type="button" data-at="22.96"><span class="chapter-symbol" aria-hidden="true">✓</span><span><b>Approve the send</b><small>Check the recipient and attachment.</small></span><time>0:23</time></button>
+  <button type="button" data-at="28.46"><span class="chapter-symbol" aria-hidden="true">↗</span><span><b>See the result</b><small>Get confirmation on your phone.</small></span><time>0:28</time></button>
+</div>
+<a class="text-link" href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md">Pair your phone ↗</a></div>
+<figure class="bus-film" id="five-minutes">
+  <figcaption><div><p class="label">Short film</p><h3>Five minutes to send.</h3></div><p>Her quarterly report is due at five. She’s on the bus. Her Mac is at home.</p></figcaption>
+  <video id="remote-film" controls muted playsinline preload="metadata" width="1280" height="720" poster="assets/video/five-minutes.jpg" aria-label="Five minutes to send, a Saarthi story">
+    <source src="assets/video/five-minutes.mp4" type="video/mp4">
+    <track kind="captions" srclang="en" label="English" src="assets/video/five-minutes.vtt">
+    <a href="assets/video/five-minutes.mp4">Watch the film</a>
+  </video>
+</figure></section>
+<section class="section faq" id="privacy"><div class="faq-intro"><p class="label">FAQ</p><h2>Good to know.</h2></div><div class="questions"><details>
         <summary>What leaves my Mac?</summary>
         <div><p>Your task's words, and what's in the window it's working on (button names, field labels, the text it reads), go to the AI model you chose. A screenshot goes only when it has to look, at most 3 per task, or on the full-screen route. Voice recordings go to OpenAI to be turned into text, unless you pick Apple's on-device recognizer.</p><p>Nothing goes to us. There's no Saarthi server, account or analytics.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>Can it send an email, or delete something, without me?</summary>
         <div><p>No. Sending, deleting, buying, <code>rm</code>, <code>sudo</code>, and buttons named like Send, Delete, Buy or Sign Out always ask, even with auto-approve on. They need a click or a tap. A spoken “yes” doesn't count, and the engine enforces that, not just the buttons. A question with no answer counts as no.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>Can someone reach my Mac from the internet?</summary>
         <div><p>Not through Saarthi. The phone server listens only on the Mac itself. <a href="https://tailscale.com">Tailscale</a> makes it reachable from your own devices, encrypted, never from the public internet, with no router ports to open. For a quick test at home there's a Wi-Fi-only mode; it isn't encrypted, so it's for testing only.</p><p>A phone must be paired with a one-time link that works once, for 10 minutes. You can limit it to your own Tailscale login, and every pairing, task, answer and stop goes to an audit log. One command logs out every phone.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>Does it read my passwords?</summary>
         <div><p>Password fields are never read, and it won't type your password. Remembered facts refuse passwords, codes and card numbers.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>Where are my API keys?</summary>
         <div><p>In your Mac's Keychain (the app), or a <code>.env</code> file in your project folder (the command line). The phone never gets your key: for live voice, the Mac hands it a key that expires in 60 seconds and can only open a Saarthi call.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>How do I stop it?</summary>
         <div><p>Press Stop in the popover or the floating strip (<kbd>⌘</kbd><kbd>.</kbd>), say “stop” (or “ruko”, “bas”), press STOP on the phone, or push the mouse into a corner of the screen. It stops before its next step. A spoken task you haven't confirmed yet can be cancelled with <kbd>Esc</kbd> or Cancel.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>Does it record me?</summary>
         <div><p>The microphone is open only while you hold the key, during a live call, or for about 5 seconds after it offers a follow-up to something you asked by voice. macOS's mic indicator shows it. Nothing is recorded to disk. The usage logs keep seconds and cost, never your words.</p></div>
-      </details>
-      <details>
+      </details><details>
         <summary>Which AI models does it use?</summary>
         <div><ul>
           <li><b>Planner:</b> OpenAI <code>gpt-6.1-terra</code> by default, at low reasoning effort (changeable in Settings).</li>
@@ -576,8 +180,7 @@
           <li><b>Live voice:</b> OpenAI <code>gpt-realtime-2.1-mini</code>; the full model is an option.</li>
           <li><b>Spoken replies:</b> OpenAI <code>gpt-4o-mini-tts</code>, or your Mac's own voice (free, offline).</li>
         </ul></div>
-      </details>
-      <details>
+      </details><details>
         <summary>What does it cost to run?</summary>
         <div><p>Saarthi is free. You pay OpenAI directly for what you use, at their prices (these are from December 2026):</p><ul>
           <li>Shortcut rules and saved recipes: no AI, nothing to pay.</li>
@@ -585,131 +188,9 @@
           <li>Live voice: about 2–4 cents a minute on the default model. There's a daily limit, 30 minutes unless you change it.</li>
           <li>Spoken replies in the OpenAI voice: about $0.015 a minute of speech. The Mac's voice is free.</li>
         </ul><p>We haven't published an average cost per planner task yet. <code>saarthi-report</code> shows your own, per route and model. Set a monthly limit in OpenAI's billing settings before leaving it running.</p></div>
-      </details>
-    </div>
-  </div>
-</section>
-
-<!-- ============================== INSTALL ============================== -->
-<section id="install" aria-labelledby="install-title">
-  <div class="wrap">
-    <p class="eyebrow"><span class="pin" aria-hidden="true"></span>Install</p>
-    <h2 id="install-title">Up and running in about five minutes</h2>
-    <p class="section-lede">For an Apple Silicon Mac with macOS 13 or later. You'll need an OpenAI API key for anything beyond fixed phrases like “volume 30”.</p>
-
-    <ol class="install">
-      <li>
-        <div class="i-text">
-          <h3>Download and drag to Applications</h3>
-          <p>Open <code>Saarthi.dmg</code> and drag Saarthi to Applications. It bundles its own Python, so there's nothing else to install.</p>
-          <a class="btn" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">Download Saarthi.dmg</a>
-        </div>
-      </li>
-      <li>
-        <div class="i-text">
-          <h3>Open it anyway (once)</h3>
-          <p>The app isn't signed by an Apple Developer ID yet, so macOS blocks it the first time. That's expected:</p>
-          <ol class="sub">
-            <li>Open Saarthi. When macOS says it can't be checked, click <b>Done</b>, not Move to Trash.</li>
-            <li>Open <b>System Settings → Privacy &amp; Security</b>, scroll to Security, and click <b>Open Anyway</b> next to Saarthi. Enter your password, then click <b>Open Anyway</b> again.</li>
-          </ol>
-          <p class="small">Or in Terminal: <code>xattr -dr com.apple.quarantine /Applications/Saarthi.app</code>. Only do this for a copy you downloaded from this page or the GitHub repo.</p>
-        </div>
-        <div class="i-art" aria-hidden="true">
-          <div class="dlg"><div class="dlg-icon"></div><b>“Saarthi” can't be opened</b><span>Apple could not verify it is free of malware.</span><div class="dlg-btns"><span>Move to Trash</span><span class="pri">Done</span></div></div>
-          <div class="sys"><div class="sys-h">Privacy &amp; Security</div><div class="sys-r"><span>“Saarthi” was blocked to protect your Mac.</span><span class="pri">Open Anyway</span></div></div>
-          <p class="illus">Illustration. The wording varies a little between macOS versions.</p>
-        </div>
-      </li>
-      <li>
-        <div class="i-text">
-          <h3>Turn on permissions</h3>
-          <p>A <b>Set up Saarthi</b> window opens. Each line turns green as soon as it's on, no restart:</p>
-          <ul class="perm">
-            <li><b>Accessibility:</b> needed for every task, to read buttons, click and type.</li>
-            <li><b>Screen Recording:</b> only for the screenshot routes.</li>
-            <li><b>Microphone:</b> optional, for talking to it.</li>
-          </ul>
-        </div>
-      </li>
-      <li>
-        <div class="i-text">
-          <h3>Add your OpenAI key</h3>
-          <p>Settings → General → paste your key → Save. It's stored in your Keychain. Fixed phrases like “volume 30” work without one.</p>
-        </div>
-      </li>
-      <li>
-        <div class="i-text">
-          <h3>Try a first task</h3>
-          <p>Press <kbd>⌥</kbd><kbd>Space</kbd> and type <code>make a note called Groceries with milk and eggs</code>. Or hold <kbd>⌥</kbd><kbd>Space</kbd> and say it.</p>
-        </div>
-      </li>
-      <li>
-        <div class="i-text">
-          <h3>Connect your phone</h3>
-          <p>Install <a href="https://tailscale.com/download">Tailscale</a> on the Mac and the phone, signed in to the same account. Then turn on the phone remote in Saarthi's Settings → Phone and scan the QR code with your phone. The page works in Safari or Chrome; add it to your Home Screen to use it like an app.</p>
-          <p class="small">Just trying it at home? The Wi-Fi-only mode needs no Tailscale. The full guide is in <a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md">docs/remote.md</a>.</p>
-        </div>
-      </li>
-    </ol>
-
-    <div class="dev">
-      <h3>Build from source</h3>
-      <p>The engine is Python; the menu-bar app is SwiftUI. Requires Python 3.10+, and Xcode or the Command Line Tools for the app.</p>
-      <div class="code"><button type="button" class="copy" data-copy="dev-code">Copy</button><pre id="dev-code"><code>git clone https://github.com/dikshantrajput/Saarthi.git
-cd Saarthi
-python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-pip install -e ".[remote]"
-saarthi --dry-run "turn on do not disturb"   # shows the plan, changes nothing
-scripts/build_app.sh                         # builds dist/Saarthi.app and Saarthi.dmg</code></pre></div>
-      <p class="small">Put <code>OPENAI_API_KEY</code> in a <code>.env</code> file in the project folder, and give your terminal Accessibility permission. Everything else is in the <a href="https://github.com/dikshantrajput/Saarthi#readme">README</a>.</p>
-    </div>
-
-    <aside class="coming" aria-labelledby="coming-title">
-      <h3 id="coming-title">Coming</h3>
-      <ul><li>An Apple-signed, notarized download, so there's no “Open Anyway” step.</li></ul>
-    </aside>
-  </div>
-</section>
-
-<!-- ============================== CLOSING ============================== -->
-<section class="closing" aria-labelledby="close-title">
-  <div class="wrap closing-in">
-    <picture><source srcset="assets/img/mascot/idle.avif" type="image/avif"><img class="closing-pony" src="assets/img/mascot/idle.webp" alt="" width="193" height="260" loading="lazy" decoding="async"></picture>
-    <div>
-      <p class="meaning"><span lang="hi">सारथी</span> · <i>saarthi</i> · charioteer: the one who drives, while you choose where to go.</p>
-      <h2 id="close-title">Tell it where. Let it drive.</h2>
-      <div class="ctas">
-        <a class="btn" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">Download for Mac</a>
-        <a class="btn btn-ghost" href="https://github.com/dikshantrajput/Saarthi">Source on GitHub</a>
-      </div>
-    </div>
-  </div>
-</section>
-</main>
-
-<footer class="foot">
-  <div class="wrap foot-in">
-    <div>
-      <p class="brand"><img src="assets/img/logo.png" alt="" width="24" height="24" loading="lazy"> Saarthi</p>
-      <p class="small">MIT licensed. No trackers on this page.</p>
-    </div>
-    <nav aria-label="Footer">
-      <ul>
-        <li><a href="https://github.com/dikshantrajput/Saarthi">GitHub</a></li>
-        <li><a href="https://github.com/dikshantrajput/Saarthi#readme">README</a></li>
-        <li><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/mac-app.md">Mac app guide</a></li>
-        <li><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md">Phone remote guide</a></li>
-        <li><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/troubleshooting.md">Troubleshooting</a></li>
-        <li><a href="https://github.com/dikshantrajput/Saarthi/blob/main/LICENSE">License (MIT)</a></li>
-      </ul>
-    </nav>
-  </div>
-</footer>
-
-<dialog class="video-dialog" id="video-dialog" aria-label="Full video">
-  <form method="dialog"><button class="close" aria-label="Close video">✕</button></form>
-  <video controls playsinline preload="none"></video>
-</dialog>
-</body>
-</html>
+      </details></div></section>
+<section class="section install" id="install"><div class="install-intro"><p class="label">Get Saarthi</p><h2>Set up Saarthi<br> on your Mac.</h2><a class="button primary" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">Download for Mac ↓</a></div>
+<ol><li><strong>Install on your Mac</strong><p>Open the DMG and drag Saarthi into Applications. For the unsigned build, use Open Anyway in Privacy &amp; Security.</p></li>
+<li><strong>Connect your apps</strong><p>Grant Accessibility for app controls. Enable Screen Recording for visual tasks and Microphone for voice. Add your OpenAI key in Settings → General.</p></li>
+<li><strong>Optional · Pair your phone</strong><p>Connect both devices to Tailscale and open the one-time pairing link. Keep your Mac awake and unlocked for screen tasks.</p><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md">Remote setup guide ↗</a></li></ol></section>
+</main><footer><a class="wordmark" href="#top"><img src="assets/img/logo.webp" alt="">Saarthi</a><a href="https://github.com/dikshantrajput/Saarthi">GitHub ↗</a><a href="https://github.com/dikshantrajput/Saarthi#readme">Documentation ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/LICENSE">MIT license ↗</a></footer></body></html>
