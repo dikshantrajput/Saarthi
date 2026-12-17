@@ -350,8 +350,16 @@ saarthi/
 macapp/             the menu-bar app (SwiftUI, Swift package; built by scripts/build_app.sh)
 scripts/            build_app.sh: .app + .dmg with bundled Python, signing; voice_check.py: real-audio transcription check; live_check.py: live-voice scenarios against the real Realtime API; narration_check.py: what's said during tasks (no API)
 docs/               mac-app.md (menu-bar app), remote.md (phone control), troubleshooting.md (every error)
+site/               the landing page (static; see site/README.md)
 tests/              unit tests; no API calls, nothing touches the Mac (remote tests use a local server)
 ```
+
+## Website
+
+The landing page is in [site/](site/): static HTML, CSS and JS, no build step. Preview it with
+`cd site && python3 -m http.server 4173`, then open http://127.0.0.1:4173. Deploying, the domain and the
+download link are in [site/README.md](site/README.md); the videos to record are in
+[site/VIDEOS.md](site/VIDEOS.md).
 
 ## Development
 

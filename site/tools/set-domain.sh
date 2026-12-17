@@ -1,0 +1,23 @@
+#!/bin/sh
+# Once the site has a home, set its URL here: adds the canonical link and absolute og:url / og:image /
+# twitter:image (share previews need absolute image URLs), and writes sitemap.xml and robots.txt.
+#   tools/set-domain.sh https://saarthi.example.org/
+# Run it again with a new URL to change it.
+set -eu
+cd "$(dirname "$0")/.."
+url="${1:?usage: tools/set-domain.sh https://your.domain/}"
+case "$url" in */) ;; *) url="$url/" ;; esac
+python3 - "$url" <<'PY'
+import re, sys
+url = sys.argv[1]
+p = "index.html"; s = open(p).read()
+s = re.sub(r'\n<link rel="canonical"[^>]*>|\n<meta property="og:url"[^>]*>', "", s)
+s = s.replace('<!-- SITE_URL: tools/set-domain.sh adds the canonical link and absolute og:url/og:image here -->',
+              '<!-- SITE_URL: tools/set-domain.sh adds the canonical link and absolute og:url/og:image here -->\n'
+              f'<link rel="canonical" href="{url}">\n<meta property="og:url" content="{url}">')
+s = re.sub(r'(<meta (?:property="og:image"|name="twitter:image") content=")[^"]*og\.png"', rf'\1{url}assets/img/og.png"', s)
+open(p, "w").write(s)
+open("sitemap.xml", "w").write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>{url}</loc></url>\n</urlset>\n')
+open("robots.txt", "w").write(f"User-agent: *\nAllow: /\n\nSitemap: {url}sitemap.xml\n")
+print("set to", url)
+PY
