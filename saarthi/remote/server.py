@@ -16,6 +16,12 @@ Defenses:
   own instructions and tools (saarthi/live.py); the real API key never leaves the Mac. The phone
   talks to OpenAI over WebRTC and sends the model's tool calls back here: /api/task ("via":
   "live"), /api/stop, /api/answer ("via": "voice", so risky steps are refused) and /api/state.
+- Modes (saarthi/modes.py): each paired phone keeps its own mode (POST /api/mode {"mode"}), sent
+  with each task; tasks from the phone run in it without changing the Mac's setting. /api/state
+  says the phone's mode, the Mac's, and whether to show the one-time Screen control card (POST
+  /api/mode {"card": "seen"} hides it). POST /api/switch {"mode": "screen"} runs the current task
+  again in Screen control (offered when the Mac asks for app permission). GET /api/frame/<id>.jpg:
+  an annotated screenshot of the running task (the click marked), announced by "frame" events.
 - Conversation and memory: /api/state carries the short-term conversation (the same one the Mac
   uses) and the remembered facts. POST /api/conversation {"clear": true} starts a new
   conversation; POST /api/memory {"op": "list" | "add" | "edit" | "remove" | "clear", "text", "id"}
@@ -39,6 +45,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from saarthi import __version__, live
+from saarthi.modes import MODES, NAMES, PHONE_CARD, WHY, normalize
 from saarthi.remote import system
 from saarthi.remote.auth import COOKIE, SESSION_IDLE_TTL, Auth
 from saarthi.remote.session import EventBus, RemoteIO, Runner
@@ -72,8 +79,10 @@ class App:
 
     def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, allow_users: set[str],
                  live_view: bool, default_auto: bool, lan: bool = False, transcribe=None, live_hub=None,
-                 mint=None):
+                 mint=None, mac_mode=None):
         self.runner, self.bus, self.auth = runner, bus, auth
+        # () -> the Mac's mode ("fast" | "show" | "screen"): the app's setting, or SAARTHI_MODE for `saarthi serve`
+        self.mac_mode = mac_mode or (lambda: normalize(os.environ.get("SAARTHI_MODE")) or "fast")
         self.live = live_hub or live.LiveHub(bus, runner, runs_dir)
         self.mint = mint  # (session) -> {"value", "expires_at"}; None = OpenAI
         self._live_times: deque[float] = deque()
@@ -214,8 +223,20 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/pair":
             return self._pair(parse_qs(url.query).get("code", [""])[0])
         if url.path == "/api/state":
-            if self._session():
-                self._json(200, self._state())
+            session = self._session()
+            if session:
+                self._json(200, self._state(session))
+            return
+        if url.path.startswith("/api/frame/") and url.path.endswith(".jpg"):
+            if not self._session():
+                return
+            jpeg = self.app.bus.frame(url.path[len("/api/frame/"):-len(".jpg")])
+            if jpeg is None:
+                self._json(404, {"error": "that screenshot is gone"})
+            elif not self.app.live_view:
+                self._json(403, {"error": "live view is turned off (--no-live-view)"})
+            else:
+                self._send(200, jpeg, "image/jpeg")
             return
         if url.path == "/api/events":
             if self._session():
@@ -255,10 +276,23 @@ class Handler(BaseHTTPRequestHandler):
             cookie += "; Secure"
         self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": cookie})
 
-    def _state(self) -> dict:
+    def _mode_state(self, session: dict) -> dict:
+        """The phone's mode, the Mac's, the three choices with their why, and the one-time card."""
+        mac = self.app.mac_mode()
+        phone = normalize(session.get("task_mode"))
+        card = PHONE_CARD if (mac == "fast" and phone is None and not session.get("mode_card")) else None
+        return {"mode": phone or mac, "mode_chosen": phone is not None, "mac_mode": mac, "mode_card": card,
+                "modes": [{"id": m, "name": NAMES[m], "why": WHY[m], "recommended": m == "screen"} for m in MODES]}
+
+    def _task_mode(self, body: dict, session: dict) -> str:
+        """What a task from this phone runs in: what it sent, else its saved choice, else the Mac's."""
+        return normalize(body.get("mode")) or normalize(session.get("task_mode")) or self.app.mac_mode()
+
+    def _state(self, session: dict | None = None) -> dict:
         from saarthi.macos import frontmost_app, screen_locked
         r = self.app.runner
         return {"version": __version__, "running": r.running, "task": r.task, "last_id": self.app.bus.last_id,
+                **self._mode_state(session or {}),
                 "locked": screen_locked(), "frontmost": frontmost_app(), "live_view": self.app.live_view,
                 "default_auto": self.app.default_auto,
                 "talk": r.narrator.level if r.narrator else "normal",
@@ -321,14 +355,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._live(path, body, session, who)
         if path == "/api/task" and body.get("via") == "live":
             task = str(body.get("task", ""))
-            opts = {"auto": bool(body.get("auto")), "dry_run": False, "via": "live"}
+            opts = {"auto": bool(body.get("auto")), "dry_run": False, "via": "live",
+                    "mode": self._task_mode(body, session)}
             res = live.run_task(self.app.runner, task, opts, str(body.get("when") or "now"))
             self.app.audit("task", task=task[:300], via="live", ok=res["ok"], error=res.get("error"), **who)
             self._json(200, res)  # the model hears the result, refusals included
         elif path == "/api/task":
             task = str(body.get("task", ""))
             opts = {"auto": bool(body.get("auto")), "dry_run": bool(body.get("dry_run")),
-                    "via": "phone-voice" if body.get("via") == "voice" else "phone"}
+                    "via": "phone-voice" if body.get("via") == "voice" else "phone",
+                    "mode": self._task_mode(body, session)}
             err = self.app.runner.start(task, opts)
             self.app.audit("task", task=task[:300], ok=err is None, error=err, **opts, **who)
             self._json(409 if err else 200, {"error": err} if err else {"ok": True})
@@ -342,6 +378,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, live.answer_result(err, bool(body.get("approved")), "phone"))
             else:
                 self._json(200 if err is None else 410, {"ok": True} if err is None else {"error": err})
+        elif path == "/api/mode":
+            mode = normalize(body.get("mode"))
+            if body.get("mode") is not None and mode is None:
+                self._json(400, {"error": "mode must be fast, show or screen"})
+                return
+            prefs = {"mode_card": "seen"}
+            if mode:
+                prefs["task_mode"] = mode
+            self.app.auth.set_prefs(self._token(), **prefs)
+            self.app.audit("mode", mode=mode, card=body.get("card"), **who)
+            self._json(200, {"ok": True, **self._mode_state({**session, **prefs})})
+        elif path == "/api/switch":
+            err = self.app.runner.switch_mode(str(body.get("mode") or "screen"))
+            self.app.audit("switch_mode", mode=body.get("mode") or "screen", ok=err is None, **who)
+            self._json(409 if err else 200, {"error": err} if err else {"ok": True})
         elif path == "/api/stop":
             res = live.stop_task(self.app.runner)
             self.app.audit("stop", ok=res["ok"], via=body.get("via"), **who)
@@ -479,6 +530,8 @@ def make_task_args(task: str, opts: dict) -> argparse.Namespace:
     """The same options the terminal command would get, defaults from the environment / .env."""
     from saarthi.cli import build_parser
     argv = [task] + (["--auto"] if opts.get("auto") else []) + (["--dry-run"] if opts.get("dry_run") else [])
+    if normalize(opts.get("mode")):
+        argv += ["--mode", normalize(opts.get("mode"))]
     return build_parser().parse_args(argv)
 
 
@@ -538,9 +591,10 @@ class Remote:
 
     def __init__(self, runner: Runner, bus: EventBus, auth: Auth, runs_dir: Path, *, bind_host: str, port: int,
                  ts: str | None, ts_name: str | None, allow_users: set[str], live_view: bool,
-                 default_auto: bool, lan: bool, live_hub=None):
+                 default_auto: bool, lan: bool, live_hub=None, mac_mode=None):
         self.auth, self.ts, self.lan = auth, ts, lan
-        app = App(runner, bus, auth, runs_dir, allow_users, live_view, default_auto, lan=lan, live_hub=live_hub)
+        app = App(runner, bus, auth, runs_dir, allow_users, live_view, default_auto, lan=lan, live_hub=live_hub,
+                  mac_mode=mac_mode)
         try:
             self.srv = make_server(app, bind_host, port)
         except OSError as e:

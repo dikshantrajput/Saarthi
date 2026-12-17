@@ -4,7 +4,11 @@ The app starts this as a child process and talks to it in JSON lines, one object
 
 Commands (app -> stdin):
   {"cmd": "run", "task": "...", "auto": bool, "dry_run": bool, "review": bool, "model": "...", "effort": "...",
-   "via": "typed" | "voice"}   voice: push to talk (the narrator says "On it." for those)
+   "via": "typed" | "voice", "mode": "fast" | "show" | "screen"}   voice: push to talk (the narrator says
+        "On it." for those). mode: the Mac's setting (modes.py); a phrase in the task can override it.
+  {"cmd": "mode", "mode": "fast" | "show" | "screen"}   the Mac's setting, for the phone page (it shows it
+        and offers Screen control). Tasks from the phone run in the phone's own mode, never changing this.
+  {"cmd": "switch_mode", "mode": "screen"}            run the current task again in that mode
   {"cmd": "answer", "pending": "confirm-3", "approved": bool, "reason": "..."}   approval card
   {"cmd": "answer", "pending": "verdict-4", "verdict": "y" | "n" | "partial"}    "did it work?"
   {"cmd": "stop"}                                     stop the running task before its next step
@@ -119,6 +123,9 @@ def make_bridge_args(task: str, opts: dict):
     for opt in ("model", "effort"):
         if opts.get(opt):
             argv += ["--" + opt, str(opts[opt])]
+    from saarthi.modes import normalize
+    if normalize(opts.get("mode")):
+        argv += ["--mode", normalize(opts.get("mode"))]
     return build_parser().parse_args(argv)
 
 
@@ -185,6 +192,8 @@ class Bridge:
         self.live = live.LiveHub(self.bus, self.runner, self.runs_dir)
         self.preview = None  # (voice) -> WAV bytes; None = OpenAI text-to-speech
         self.speech = None   # (text, voice) -> WAV bytes; None = OpenAI text-to-speech (live.speech)
+        from saarthi.modes import normalize
+        self.mac_mode = normalize(os.environ.get("SAARTHI_MODE")) or "fast"   # the Mac's setting ("mode" command)
 
     # ---- output ----------------------------------------------------------- #
 
@@ -213,7 +222,7 @@ class Bridge:
     def status(self) -> dict:
         return dict(running=self.runner.running, task=self.runner.task,
                     key=bool(os.environ.get("OPENAI_API_KEY")), permissions=self.permissions_fn(),
-                    remote=self._remote_state())
+                    remote=self._remote_state(), mode=self.mac_mode)
 
     def _remote_state(self) -> dict:
         if not self.remote:
@@ -229,7 +238,9 @@ class Bridge:
         """Runs one command. Returns False when the bridge should exit."""
         cmd = msg.get("cmd")
         if cmd == "run":
-            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort", "via")}
+            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort", "via", "mode")}
+            if not opts.get("mode"):
+                opts["mode"] = self.mac_mode
             if msg.get("via") == "live":
                 self.ack(msg, live.run_task(self.runner, str(msg.get("task") or ""), opts, str(msg.get("when") or "now")))
                 return True
@@ -245,6 +256,19 @@ class Bridge:
                 self.ack(msg, live.answer_result(err, bool(msg.get("approved")), owner))
             elif err:
                 self.emit("error", where="answer", text=err)
+        elif cmd == "mode":
+            from saarthi.modes import normalize
+            mode = normalize(msg.get("mode"))
+            if mode is None:
+                self.emit("error", where="mode", text=f"unknown mode {msg.get('mode')!r}")
+            else:
+                self.mac_mode = mode
+                self.ack(msg, {"ok": True, "mode": mode})
+        elif cmd == "switch_mode":
+            err = self.runner.switch_mode(str(msg.get("mode") or "screen"))
+            self.ack(msg, {"ok": err is None, **({"error": err} if err else {})})
+            if err and "ref" not in msg:
+                self.emit("error", where="switch_mode", text=err)
         elif cmd == "voice":
             # A transcription takes a second or two: never block Stop behind it.
             threading.Thread(target=self.voice, args=(msg,), daemon=True).start()
@@ -375,7 +399,7 @@ class Bridge:
                 self.remote = server.Remote(
                     self.runner, self.bus, server.Auth(), self.runs_dir, bind_host=bind_host, port=port, ts=ts,
                     ts_name=name, allow_users=set(allow_users), live_view=True, default_auto=False,
-                    lan=mode == "lan", live_hub=self.live)
+                    lan=mode == "lan", live_hub=self.live, mac_mode=lambda: self.mac_mode)
             except server.RemoteError as e:
                 self.emit("remote", on=False, error=str(e))
                 return

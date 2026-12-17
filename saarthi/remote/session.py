@@ -15,11 +15,30 @@ from saarthi.voice import VOICE_REFUSED, spoken_answer, spoken_confirm, spoken_e
 class EventBus:
     """Numbered events kept in memory, so a phone that reconnects can catch up."""
 
-    def __init__(self, keep: int = 500):
+    def __init__(self, keep: int = 500, keep_frames: int = 40):
         self._events: deque[dict] = deque(maxlen=keep)
         self._ids = itertools.count(1)
         self._cond = threading.Condition()
         self._listeners: list = []
+        # Annotated screenshots of the running task (JPEG), served at /api/frame/<id>.jpg: the
+        # newest keep_frames only, in memory only.
+        self._frames: dict[str, bytes] = {}
+        self._frame_order: deque[str] = deque()
+        self._keep_frames = keep_frames
+        self._frame_ids = itertools.count(1)
+
+    def put_frame(self, jpeg: bytes) -> str:
+        with self._cond:
+            fid = f"f{next(self._frame_ids)}"
+            self._frames[fid] = jpeg
+            self._frame_order.append(fid)
+            while len(self._frame_order) > self._keep_frames:
+                self._frames.pop(self._frame_order.popleft(), None)
+            return fid
+
+    def frame(self, fid: str) -> bytes | None:
+        with self._cond:
+            return self._frames.get(fid)
 
     def listen(self, fn) -> None:
         """fn(event) runs for every event, in the thread that published it, after it is stored.
@@ -109,6 +128,25 @@ class RemoteIO:
         """A line for the person while the task runs (the planner's tell_user): shown at once,
         and said aloud when the narrator decides it's worth it."""
         self.bus.publish("tell", kind=kind, text=text)
+
+    def frame(self, jpeg: bytes, n: int, caption: str) -> None:
+        """An annotated screenshot of this task (the click marked): stored on the bus, announced as
+        {"type": "frame", "frame", "n", "caption", "url"}. The phone shows it under the step."""
+        fid = self.bus.put_frame(jpeg)
+        self.bus.publish("frame", frame=fid, n=n, caption=caption[:120], url=f"/api/frame/{fid}.jpg")
+
+    def permission(self, app: str, state: str) -> None:
+        """macOS is asking (state "asking") or refused ("denied") Saarthi permission to control an
+        app. The phone offers to switch this task to Screen control; the Mac shows where to allow it."""
+        from saarthi.automation import AUTOMATION_PANE, person_message
+        text = (f"The Mac is asking for permission to control {app}. Approve it on the Mac, or switch this "
+                f"task to Screen control?") if state == "asking" else person_message(app)
+        self.bus.publish("permission", app=app, state=state, text=text, pane=AUTOMATION_PANE)
+        self.notify("Saarthi needs permission", f"Control {app}: approve it on the Mac, or switch to Screen control.")
+
+    def mode(self, mode: str, source: str) -> None:
+        """The mode this task runs in (modes.py), as soon as it's known."""
+        self.bus.publish("mode", mode=mode, source=source)
 
     def checkpoint(self) -> None:
         if self.stop_event.is_set():
@@ -206,6 +244,7 @@ class Runner:
         self.task: str | None = None
         self.started_at: float | None = None
         self.via = "typed"   # where the running task came from: typed | voice | live | phone | phone-voice
+        self.opts: dict = {}  # the running task's options (mode, auto, ...): "switch to Screen control" reuses them
         self.queued: tuple[str, dict] | None = None   # (task, opts): runs when the current one ends
         self._finishing = False  # the task thread is past its end: a task queued now must start itself
         self._asked_at: float | None = None  # when another task was asked for while one ran (queued or refused)
@@ -297,6 +336,7 @@ class Runner:
             self.started_at = now
             self.offer = None  # a new task: the last offer is out of date
             self.via = str(opts.get("via") or "typed")
+            self.opts = dict(opts)
             self._finishing = False
             self._thread = threading.Thread(target=self._run, args=(task, opts, self.io), daemon=True)
             self._thread.start()
@@ -335,7 +375,7 @@ class Runner:
             io.say(f"Error: {summary['final_text']}")
         finally:
             keep = ("route", "outcome", "final_text", "answer", "verdict", "wall_secs", "model_calls", "actions",
-                    "screenshots", "resolved_task")
+                    "screenshots", "resolved_task", "mode", "receipt", "permission", "settings_pane")
             from saarthi.errors import explain
             from saarthi.narrator import BUSY_SECS, DEFAULT_FOLLOWUPS, OFFER_SECS, pick_followup
             problem, fix = explain(summary.get("outcome") or "", summary.get("final_text") or "")
@@ -371,6 +411,22 @@ class Runner:
         if last is not None and last.offer_task:
             return {"text": last.followup, "task": last.offer_task, "until": time.time()}
         return None
+
+    def switch_mode(self, mode: str) -> str | None:
+        """Run the current task again in another mode (the phone's "Switch" to Screen control while
+        the Mac waits for a permission click). Stops it at its next step, then starts it again with
+        the same options and the new mode. Returns an error, or None."""
+        from saarthi.modes import normalize
+        mode = normalize(mode)
+        if mode is None:
+            return "unknown mode"
+        with self._lock:
+            if not self.running or self.task is None:
+                return "No task is running."
+            task, opts = self.task, {**self.opts, "mode": mode}
+        self.stop()
+        self.bus.publish("log", text=f"Switching this task to {mode} mode.")
+        return self.enqueue(task, opts)
 
     def stop(self) -> bool:
         """Stops the running task before its next step, and drops a waiting one."""

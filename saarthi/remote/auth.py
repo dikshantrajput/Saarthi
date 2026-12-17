@@ -81,6 +81,19 @@ class Auth:
                 self._save()
             return {**s, "id": h[:8]}
 
+    def set_prefs(self, token: str | None, **prefs) -> bool:
+        """Remember something for this paired phone only (its mode, whether it saw the Screen control
+        card). Kept with the session, so a phone that pairs again starts fresh."""
+        if not token:
+            return False
+        with self._lock:
+            s = self.sessions.get(_hash(token))
+            if s is None:
+                return False
+            s.update(prefs)
+            self._save()
+        return True
+
     def revoke(self, token: str | None) -> None:
         if not token:
             return
