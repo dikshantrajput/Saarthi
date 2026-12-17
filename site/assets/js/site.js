@@ -105,7 +105,9 @@ class Player {
     this.started = false;
     new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.sync(); }, { threshold: 0.2 }).observe(el);
     document.addEventListener("visibilitychange", () => this.sync());
-    if (reduceMotion.matches) script.final(el);
+    // Until it starts (or for reduced motion, for good) show a finished frame, never a blank one.
+    // The hero starts at once, so it skips this to avoid flashing its last frame.
+    if (reduceMotion.matches || el.dataset.demo !== "hero") script.final(el);
   }
   get live() { return this.visible && !this.userPaused && !document.hidden; }
   sync() {
