@@ -533,6 +533,18 @@ class PhoneModes(unittest.TestCase):
         c.close()
         return r.status, (json.loads(data) if r.getheader("Content-Type", "").startswith("application/json") else data)
 
+    def test_page_loads_the_mode_chip_card_and_steps(self):
+        status, page = self.req("GET", "/", "")
+        self.assertEqual(status, 200)
+        self.assertIn(b'src="/modes.js"', page)
+        self.assertIn(b'href="/modes.css"', page)
+        status, js = self.req("GET", "/modes.js", "")
+        self.assertEqual(status, 200)
+        for hook in (b"window.liveEvent", b"/api/mode", b"/api/switch", b'"frame"', b'"permission"'):
+            self.assertIn(hook, js)
+        self.assertNotIn(b"innerHTML", js)                                       # server text stays text
+        self.assertEqual(self.req("GET", "/modes.css", "")[0], 200)
+
     def test_one_time_card_once_per_phone(self):
         a, b = self.pair(), self.pair()
         _, st = self.req("GET", "/api/state", a)

@@ -1,0 +1,29 @@
+/* the three modes, the one-time card, Screen control's steps (modes.js) */
+.mode-chip {
+  min-height: 32px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: var(--card); border: 1px solid var(--line); color: var(--text); white-space: nowrap;
+}
+.mode-chip[data-mode="screen"] { border-color: var(--accent); }
+.mode-sheet {
+  width: min(520px, calc(100vw - 24px)); background: var(--card); color: var(--text);
+  border: 1px solid var(--line); border-radius: 16px; padding: 16px;
+}
+.mode-sheet::backdrop { background: rgba(0, 0, 0, .55); }
+.mode-sheet > button { width: 100%; margin-top: 8px; }
+.mode-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  background: var(--bg); border: 1px solid var(--line); font-weight: 400;
+}
+.mode-option.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.mode-name { font-weight: 700; }
+.mode-name small { color: var(--accent); font-weight: 600; font-size: 12px; }
+.mode-why { color: var(--muted); font-size: 14px; }
+.mode-card { border-color: var(--accent); }
+.frames .frame-big { width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.frames .frame-big:not([src]) { display: none; }
+.frame-caption { font-size: 14px; }
+.frame-strip { list-style: none; display: flex; gap: 6px; overflow-x: auto; padding: 0; margin: 8px 0 0; }
+.frame-strip li { flex: 0 0 72px; border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.frame-strip li.on { border-color: var(--accent); }
+.frame-strip img { width: 100%; display: block; }
+.permission-card .approval-heading { color: var(--warn); font-weight: 700; margin: 0 0 4px; }
