@@ -82,6 +82,61 @@ Every run ends with an **outcome** in `runs/results.jsonl` and `saarthi-report`:
 
 See the troubleshooting table in [remote.md](remote.md#troubleshooting).
 
+## Permissions asked again after every rebuild
+
+macOS remembers each permission (Accessibility, Screen Recording, Automation, Calendar) for an
+app's *designated requirement*, a rule in its code signature that says which builds count as
+"the same app".
+
+- **Ad-hoc signed builds** (`--adhoc`, or no certificate in the keychain): the requirement is the
+  exact code hash. Every rebuild has a new hash, so macOS sees a brand-new app. Old entries stay
+  ticked in System Settings but no longer match, and every permission is asked again.
+- **Builds signed with a certificate**: `scripts/build_app.sh` picks one by itself (the Apple
+  Development identity, or any valid one whose name isn't an email address). The requirement
+  becomes "bundle id `dev.saarthi.app`, signed by this team", which every later build meets.
+  The bundled Python is signed the same way (`dev.saarthi.python`). Grants survive rebuilds.
+
+The build prints the identity and the requirement at the end. To check an installed copy:
+
+```bash
+codesign -dv --verbose=2 /Applications/Saarthi.app 2>&1 | grep -E 'Authority|TeamIdentifier|Signature'
+codesign -d -r- /Applications/Saarthi.app      # designated => identifier "dev.saarthi.app" and anchor apple generic ...
+```
+
+`Signature=adhoc` or `designated => cdhash H"..."` means the build will lose its permissions.
+
+**One-time cleanup** after switching from ad-hoc to signed builds: the stale entries left by the
+ad-hoc builds can shadow the new one. Remove only Saarthi's entries, then open the new build and
+run Setup once (it asks for everything in one sitting):
+
+```bash
+tccutil reset Accessibility dev.saarthi.app
+tccutil reset ScreenCapture dev.saarthi.app
+tccutil reset AppleEvents dev.saarthi.app
+tccutil reset Calendar dev.saarthi.app
+tccutil reset Microphone dev.saarthi.app
+```
+
+Never edit the TCC database by hand. **How to confirm it worked:** after the cleanup and one Setup,
+rebuild with `scripts/build_app.sh`, copy the new `Saarthi.app` over the old one, and open it.
+Settings → General → *App permissions* should show every app as allowed, and a task like
+"add a test meeting today at 5" should run without any macOS prompt.
+
+**Automation has no blanket grant.** macOS asks once per app Saarthi controls with Apple Events
+(Calendar, Mail, Chrome…). Only an MDM profile can pre-approve those. That's why Setup has one
+"Allow Saarthi to control your apps" button that asks for each installed app one after the other,
+and why the planner prefers routes that need no Automation at all: accessibility, keyboard and
+mouse input, `open` and the shell, and EventKit for calendar events. The prompts name Saarthi:
+the engine and `osascript` run as Saarthi's child processes, and macOS credits their Apple Events
+to the app that started them.
+
+### "Saarthi needs permission to control X" during a task
+
+The planner got error -1743 (Apple Events refused) from app X. It says which app, tries a route
+that needs no scripting (accessibility, menus, keyboard) and offers System Settings → Privacy &
+Security → Automation. On the phone in Fast mode, you can also switch that task to **Screen
+control**, which needs no per-app permission.
+
 ## Where to look
 
 - `runs/<timestamp>/actions.jsonl`: every action with its input, result, error and timing

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build dist/Saarthi.app and dist/Saarthi.dmg from a clean checkout.
 #
-#   scripts/build_app.sh                      sign with "saarthi-dev" if it exists, else ad hoc
-#   scripts/build_app.sh --identity NAME      sign with another keychain identity
-#   scripts/build_app.sh --adhoc              force ad-hoc signing
+#   scripts/build_app.sh                      sign with a stable keychain identity if there is one
+#                                             (scripts/signing.sh picks it), else ad hoc
+#   scripts/build_app.sh --identity NAME      sign with another keychain identity (name or SHA-1)
+#   scripts/build_app.sh --adhoc              force ad-hoc signing (permissions reset every build)
 #   scripts/build_app.sh --skip-dmg           only the .app
 #
 # Later, for public distribution (TODO, untested: needs a paid Apple Developer account):
@@ -21,7 +22,10 @@ BUILD="$ROOT/build/app"
 DIST="$ROOT/dist"
 APP="$DIST/Saarthi.app"
 BUNDLE_ID="dev.saarthi.app"
+PY_ID="dev.saarthi.python"   # the bundled interpreter's own identifier
 DEV_IDENTITY_NAME="saarthi-dev"
+# shellcheck source=scripts/signing.sh
+source "$ROOT/scripts/signing.sh"
 
 # Pinned relocatable CPython (https://github.com/astral-sh/python-build-standalone).
 PY_RELEASE="20261215"
@@ -70,16 +74,33 @@ elif [[ $FORCE_ADHOC -eq 1 ]]; then
   SIGN_KIND="ad hoc"
 elif [[ -n "$IDENTITY" ]]; then
   SIGN_KIND="identity \"$IDENTITY\""
-elif security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$DEV_IDENTITY_NAME\""; then
-  IDENTITY="$DEV_IDENTITY_NAME"
-  SIGN_KIND="self-signed \"$DEV_IDENTITY_NAME\""
-elif security find-identity -p codesigning 2>/dev/null | grep -q "\"$DEV_IDENTITY_NAME\""; then
-  # codesign refuses a certificate macOS doesn't trust ("no identity found").
-  die "The \"$DEV_IDENTITY_NAME\" certificate exists but isn't trusted for code signing. In Keychain Access,
-double-click it > Trust > Code Signing: Always Trust (docs/mac-app.md, step 4). Or build with --adhoc."
 else
-  IDENTITY="-"
-  SIGN_KIND="ad hoc"
+  PICKED="$(pick_identity)"
+  if [[ "$PICKED" != "-" ]]; then
+    IDENTITY="${PICKED%%$'\t'*}"          # the SHA-1: unambiguous when two certificates share a name
+    IDENTITY_NAME="${PICKED#*$'\t'}"
+    SIGN_KIND="\"$IDENTITY_NAME\" ($IDENTITY)"
+  elif security find-identity -p codesigning 2>/dev/null | grep -q "\"$DEV_IDENTITY_NAME\""; then
+    # codesign refuses a certificate macOS doesn't trust ("no identity found").
+    die "The \"$DEV_IDENTITY_NAME\" certificate exists but isn't trusted for code signing. In Keychain Access,
+double-click it > Trust > Code Signing: Always Trust (docs/mac-app.md, step 4). Or build with --adhoc."
+  else
+    IDENTITY="-"
+    SIGN_KIND="ad hoc"
+  fi
+fi
+IDENTITY_NAME="${IDENTITY_NAME:-$IDENTITY}"
+if [[ "$IDENTITY" == "-" ]]; then
+  cat >&2 <<'WARN'
+
+############################################################################################
+#  WARNING: no stable signing identity, so this build is signed AD HOC.                    #
+#  macOS will treat it as a brand-new app: Accessibility, Screen Recording, Automation and  #
+#  Calendar permissions RESET and get asked again after every rebuild.                     #
+#  Fix: an Apple Development certificate (Xcode > Settings > Accounts) or the self-signed  #
+#  "saarthi-dev" one (docs/mac-app.md). docs/troubleshooting.md has the one-time cleanup.  #
+############################################################################################
+WARN
 fi
 
 # ---------------------------------------------------------------------------- 1. Swift
@@ -114,7 +135,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Saarthi controls apps like Notes, Mail and System Settings with AppleScript to do the tasks you type.</string>
+	<string>Saarthi does the tasks you ask for in apps like Mail, Notes and Finder. Allow this once per app so it can work there without asking again.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Saarthi adds, moves and finds calendar events when you ask it to, then shows them to you in Calendar.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Saarthi adds, moves and finds calendar events when you ask it to, then shows them to you in Calendar.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Saarthi listens only while you hold its shortcut or mic button, or during a live call you start, so you can say a task, answer a safe approval, or say stop. Nothing is recorded to disk.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -173,6 +198,9 @@ step "Signing ($SIGN_KIND)"
 # Inside out: every Mach-O file in the bundled Python, then the app. (codesign --deep doesn't
 # reach code under Contents/Resources, and can't give the Python binary its own entitlements.)
 SIGN=(codesign --force --options runtime $TIMESTAMP -s "$IDENTITY")
+# A requirement that every build of ours meets (bundle id + team), so macOS keeps the grants.
+APP_REQ="$( [[ "$IDENTITY" == "-" ]] || designated_requirement "$BUNDLE_ID" "$IDENTITY_NAME")"
+PY_REQ="$( [[ "$IDENTITY" == "-" ]] || designated_requirement "$PY_ID" "$IDENTITY_NAME")"
 EXES=()
 while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then
@@ -180,9 +208,11 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "$RES/python" -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0)
 for f in "${EXES[@]}"; do
-  "${SIGN[@]}" --entitlements "$ROOT/macapp/Resources/python.entitlements" "$f"
+  "${SIGN[@]}" --identifier "$PY_ID" ${PY_REQ:+--requirements "$PY_REQ"} \
+    --entitlements "$ROOT/macapp/Resources/python.entitlements" "$f"
 done
-"${SIGN[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/macapp/Resources/app.entitlements" "$APP"
+"${SIGN[@]}" --identifier "$BUNDLE_ID" ${APP_REQ:+--requirements "$APP_REQ"} \
+  --entitlements "$ROOT/macapp/Resources/app.entitlements" "$APP"
 codesign --verify --strict --deep "$APP" || die "Signature check failed."
 
 step "Smoke test: the signed engine starts and answers"
@@ -222,9 +252,11 @@ du -sh "$APP" | awk '{print "  " $2 "  (" $1 ")"}'
 if [[ "$IDENTITY" == "-" ]]; then
   cat <<'WARN'
 
-WARNING: signed ad hoc. macOS ties Accessibility and Screen Recording permission to this exact
-build, so you'll have to grant them again after every rebuild (System Settings > Privacy &
-Security: remove the old Saarthi entry with "-", then add the new one). To keep them across
-rebuilds, create the "saarthi-dev" signing certificate once: see docs/mac-app.md.
+WARNING: signed AD HOC. Every permission (Accessibility, Screen Recording, Automation, Calendar)
+resets with each rebuild. See the warning at the top of this build and docs/troubleshooting.md.
 WARN
+else
+  echo
+  echo "Signed with $SIGN_KIND. Permissions you already gave carry over to this build."
+  codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => /  requirement: /p'
 fi
