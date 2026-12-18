@@ -1,7 +1,11 @@
 # Saarthi
 
-**Tell your Mac what to do, in plain words, typed or spoken.** Saarthi works through your apps, from
-the first click to the final answer, and asks before anything risky. You can also run it from your phone.
+**Say it. Saarthi does it.**
+
+Ask out loud or type it, and Saarthi gets the job done in your Mac apps, checking with you before
+anything risky. Free, open source, and you can run it from your phone too.
+
+An open-source alternative to OpenAI's Skydive: no ChatGPT plan needed, it runs on your own API key.
 
 [![CI](https://github.com/dikshantrajput/Saarthi/actions/workflows/ci.yml/badge.svg)](https://github.com/dikshantrajput/Saarthi/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -48,7 +52,8 @@ Optional: [pair your phone](docs/remote.md). Prefer the terminal? See
 
 ## What it costs
 
-- **Saarthi:** free and open source.
+- **Saarthi:** free and open source. Bring your own OpenAI API key: no subscription, no markup, you
+  pay OpenAI directly for what you use.
 - **Fixed commands and saved tasks** ("volume 30", "open Safari", a task you confirmed before): no AI,
   nothing to pay.
 - **Voice commands:** about $0.0002 for a 3-second command. Apple's on-device recognizer is free.
@@ -160,7 +165,8 @@ and opening an unsigned download are covered in [docs/mac-app.md](docs/mac-app.m
 
 In the menu-bar app, **hold ⌥Space and speak**; let go to send. On the phone, tap 🎤. English, Hindi
 and Hinglish all work, and names you list in Settings stay spelled exactly.
-- **A task** you say appears in the task box for 3 seconds before it runs, so you can cancel a misheard one.
+- **A task** you say runs as soon as it's transcribed. If it was misheard, say "stop" or press Stop;
+  anything risky still waits for your click.
 - **"Stop"** (or "ruko", "bas") stops a running task.
 - **"Yes" / "no"** (or "haan", "nahi") answer *safe* approval questions. **Risky steps never take a
   spoken answer: they need a click or a tap**, so a TV or a stray "yes" can't delete or send anything.
@@ -188,9 +194,8 @@ working* (Settings → Voice, and on the phone page):
   only). Steps like "Opening … in Google Chrome" stay in the on-screen step list and are never said.
 - **Findings as they come:** "First one's from Amagi, about a postal ballot", while it opens the
   second email. They also fill the result card as they arrive.
-- **Waits:** once, when a step runs over 6 seconds, a line about the goal ("Still getting your
-  inbox…", or "Still on it."), and once, at 30 seconds, "This one's taking a bit; I'll tell you
-  when it's done".
+- **No filler while it waits:** no "Still on it" or "This one's taking a bit". A slow step stays
+  quiet; the step list shows it's working.
 - **The end:** only what it hasn't said yet ("That's all three; the full text is on screen"). A
   notification too, if you've moved to another app.
 - **Silent** (shown, not said) while you talk, and while another app is using the mic (a Meet or

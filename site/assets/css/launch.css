@@ -306,3 +306,6 @@ button:active,.button:active,.get:active,.vd-options label:active,.gallery-selec
 }
 .hero-copy small a {text-decoration:underline;text-underline-offset:3px}
 .hero-copy small {text-wrap:balance}
+.header-icon.github svg {fill:currentColor;stroke:none}
+.get {background:#1b322c;border-color:#1b322c;color:white;font-weight:580}
+.get:hover,.button:hover {text-decoration:none}

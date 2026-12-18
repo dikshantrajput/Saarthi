@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "saarthi"
 dynamic = ["version"]
-description = "A macOS agent that tries rules, saved recipes, CLI/AppleScript/accessibility, and only then screenshots."
+description = "Say it. Saarthi does it. An open-source assistant that gets tasks done in your Mac apps, by voice or text."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
