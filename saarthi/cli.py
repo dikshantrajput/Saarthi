@@ -79,8 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--screen-effort", default=None, help="reasoning effort for the screen route")
 
     g = ap.add_argument_group("limits")
-    g.add_argument("--max-steps", type=int, default=15, help="max planner model calls")
-    g.add_argument("--screen-steps", type=int, default=30, help="max screen model calls")
+    # A long job (filling in a launch form, a few emails in a row) takes 20-30 planner calls.
+    g.add_argument("--max-steps", type=int, default=int(os.environ.get("SAARTHI_MAX_STEPS", 40)),
+                   help="max planner model calls per task (env SAARTHI_MAX_STEPS)")
+    g.add_argument("--screen-steps", type=int, default=int(os.environ.get("SAARTHI_SCREEN_STEPS", 60)),
+                   help="max screen model calls per task (env SAARTHI_SCREEN_STEPS)")
     g.add_argument("--width", type=int, default=1280, help="long edge of screenshots sent to the model")
     g.add_argument("--settle", type=float, default=1.5, help="max seconds to wait for the screen to settle")
     g.add_argument("--runs-dir", type=Path, default=Path(os.environ.get("SAARTHI_RUNS", "runs")),

@@ -254,7 +254,7 @@ Alerts only say "Approval needed" or "Task finished", because the public ntfy se
 | Actions | Risky actions (delete, send, buy, `rm`, `sudo`, ...) always need a tap, even with auto-approve; no answer = no. A spoken "yes" never counts. |
 | Voice | `/api/voice` has the same cookie, custom header and origin checks as other POSTs. Audio types are WebM, MP4, M4A, Ogg, WAV and MP3; at most 3 MB and 60 s; 120 an hour. It's transcribed on the Mac; the key stays there. |
 | Live voice | `/api/live/*` has the same checks as other POSTs, plus 20 calls an hour and the daily minutes cap. The phone gets a client key that expires in 60 s and only opens a Realtime call with Saarthi's own instructions and tools. The page may connect to `api.openai.com` and nowhere else (Content-Security-Policy). |
-| Limits | One task at a time; 30 tasks per hour. Each task is capped at 15 planner calls and 30 screen calls. |
+| Limits | One task at a time; 30 tasks per hour. Each task is capped at 40 planner calls and 60 screen calls. |
 | Audit | Pairing, every task, every answer and every Stop go to `runs/remote_audit.jsonl`. |
 | Privacy | Live view only while you have it on; `--no-live-view` turns it off. Password fields are never read. |
 | Page | A strict Content-Security-Policy, no third-party scripts, and server text is never inserted as HTML. |
