@@ -133,6 +133,7 @@ def run_task(task: str, args, io) -> dict:
     memory only (facts, the rule's action); it is added after the run log is written."""
     conv = getattr(args, "conversation", None)
     mem = getattr(args, "memory", None)
+    io.trust = bool(getattr(args, "trust", False))  # "allow risky steps": tools.gate reads it
     started = time.time()
     from saarthi import modes
     asked = task
@@ -399,8 +400,9 @@ def _route(plan: Plan, args, io, context: str, started: float) -> dict:
         what = stats.get("resolved") or task
         if context and not stats.get("resolved"):
             what = f"{context}\n\nTask: {task}"
-        handoff = what if not use_ai_routes else \
-            f"{what}\n\nNote from a previous attempt without the screen: {text}"
+        from saarthi.planner import handover_note
+        note = handover_note(stats, text) if use_ai_routes else ""
+        handoff = f"{what}\n\n{note}" if note else what
         if use_ai_routes:
             io.say(f"[screen] handing over: {text}")
             route = "planner->screen"

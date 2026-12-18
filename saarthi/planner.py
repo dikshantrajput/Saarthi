@@ -270,7 +270,8 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, action_secs=0.0, input=0, output=0, failed=0, steps=[],
                        answer="", followup="", followup_task=None, warnings=[], tells=0, tell_only_turns=0,
                        looks=0, clicks_at=0, per_call_input=[], resolved="", facts=[], changed=None,
-                       revealed=False, reveal=None, permission=None, script_calls=0)
+                       revealed=False, reveal=None, permission=None, script_calls=0,
+                       done=[], read=[])  # for a handover to the screen route (handover_note)
     mode = getattr(args, "mode", "fast") or "fast"
     instructions = PLANNER_PROMPT + (SHOW_PROMPT if mode == "show" else "")
 
@@ -452,6 +453,10 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
             secs = time.time() - a0
             stats["actions"] += 1
             stats["action_secs"] += secs
+            if ok and c.name not in QUIET and not read_only_call(c.name, a):
+                stats["done"].append(progress(c.name, a, label_of))
+            if ok and c.name == "run_shell" and out.strip():
+                stats["read"].append(out[:3000])
             if ok and c.name in RECORDED:
                 stats["steps"].append(dict(tool=c.name, args=a, **({"target": target} if target else {})))
             if ok and c.name in FACT_TOOLS:
@@ -489,6 +494,32 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
         history.extend(outputs)
 
     return "max_steps", final, stats
+
+
+HANDOVER_READ_CHARS = 4000
+
+
+def handover_note(stats: dict, text: str = "") -> str:
+    """What the planner already did and read, for the screen route that takes over, so it carries
+    on from the current screen instead of starting over (and uses text the planner read, like a
+    file with the exact words to paste, instead of making its own up)."""
+    parts = []
+    if text:
+        parts.append(f"Note from the previous attempt: {text}")
+    done = list(dict.fromkeys(stats.get("done") or []))  # repeats once
+    if done:
+        parts.append("Already done, don't redo: " + "; ".join(done[-25:]) + ".")
+    read, left = [], HANDOVER_READ_CHARS
+    for r in stats.get("read") or []:
+        if left <= 0:
+            break
+        read.append(r[:left])
+        left -= len(read[-1])
+    if read:
+        parts.append("What it read (use these exact words where the task needs them):\n" + "\n---\n".join(read))
+    if done:
+        parts.append("The screen is where the previous attempt left off: continue from there.")
+    return "\n\n".join(parts)
 
 
 def _calendar(a: dict, stats: dict, cal=None) -> tuple[bool, str]:

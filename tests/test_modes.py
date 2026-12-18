@@ -700,3 +700,22 @@ class FastModePointer(unittest.TestCase):
                 mock.patch.dict("os.environ", {"SAARTHI_POINTER": "0"}):
             planner._glide_to(self.AX(), 3)
         glide.assert_not_called()
+
+
+class HandoverNote(unittest.TestCase):
+    """Running out of planner calls mid-task: the screen route carries on, with what was done and read."""
+
+    def test_says_what_was_done_and_read(self):
+        stats = {"done": ["Opening producthunt.com", "Filling in 'Name'", "Filling in 'Name'"],
+                 "read": ["TAGLINE:\nSay it. Saarthi does it."]}
+        note = planner.handover_note(stats, "")
+        self.assertIn("Already done, don't redo: Opening producthunt.com; Filling in 'Name'.", note)
+        self.assertIn("Say it. Saarthi does it.", note)
+        self.assertIn("continue from there", note)
+
+    def test_nothing_done_gives_no_note(self):
+        self.assertEqual(planner.handover_note({}, ""), "")
+
+    def test_reads_are_capped(self):
+        note = planner.handover_note({"read": ["x" * 3000, "y" * 3000]}, "")
+        self.assertLess(len(note), planner.HANDOVER_READ_CHARS + 200)
