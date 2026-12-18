@@ -8,7 +8,7 @@ RISKY_COMMAND = re.compile(
     r"\b(rm|rmdir|srm|sudo|kill|killall|pkill|shutdown|reboot|halt|diskutil|mkfs|dd|chmod|chown|"
     r"launchctl|crontab|tmutil|csrutil|mv|curl|wget|scp|rsync|ssh)\b"
     r"|\bdefaults\s+delete\b|\bgit\s+(push|reset|clean)\b|\bnetworksetup\s+-set"
-    r"|>\s*[~/]|\bdelete\b|\btrash\b|\berase\b|\bsend\b|outgoing message|shut down|\brestart\b"
+    r"|>\s*(?!/dev/null\b)[~/]|\bdelete\b|\btrash\b|\berase\b|\bsend\b|outgoing message|shut down|\brestart\b"
     r"|log out|\bformat\b|do shell script",
     re.I,
 )
@@ -17,11 +17,33 @@ RISKY_LABEL = re.compile(
     r"shut down|restart|discard|don.t save|unsubscribe|transfer|uninstall|move to trash)\b",
     re.I,
 )
+# Still asks with "allow risky steps" on: sending, deleting, buying or paying, sudo, shutting down.
+# Everything else a risky command matches (mv, curl, kill, chmod, git push, a redirect into a file...)
+# runs without asking then.
+ALWAYS_ASK_COMMAND = re.compile(
+    r"\b(rm|rmdir|srm|sudo|shutdown|reboot|halt|mkfs|dd|csrutil)\b|\bdiskutil\s+(erase|zero|secure|partition)"
+    r"|\bdelete\b|\btrash\b|\berase\b|\bsend\b|outgoing message|shut down|\brestart\b|log out"
+    r"|\b(buy|pay|purchase|checkout|transfer)\b|\bformat\b",
+    re.I,
+)
 RISKY_KEYS = re.compile(r"(cmd|command|super).*\b(backspace|delete)\b", re.I)
 
 
 def is_risky_command(text: str) -> bool:
     return bool(RISKY_COMMAND.search(text or ""))
+
+
+def always_asks(name: str, a: dict, risk: str) -> bool:
+    """With "allow risky steps" on, whether this risky step still asks. Only shell commands and
+    AppleScript can skip the question; buttons and menu items named Send, Delete, Buy..., deleting
+    calendar events, delete-key combos and file:/javascript: URLs always ask."""
+    if not risk:
+        return False
+    if name == "run_shell":
+        return bool(ALWAYS_ASK_COMMAND.search(a.get("command", "")))
+    if name == "run_applescript":
+        return bool(ALWAYS_ASK_COMMAND.search(a.get("script", "")))
+    return True
 
 
 def is_risky_label(text: str) -> bool:

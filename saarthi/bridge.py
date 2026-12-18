@@ -117,7 +117,7 @@ def make_bridge_args(task: str, opts: dict):
     app sets (OPENAI_MODEL, SAARTHI_EFFORT, ...); per-task choices from the app win."""
     from saarthi.cli import build_parser
     argv = [task]
-    for flag in ("auto", "dry_run", "review"):
+    for flag in ("auto", "dry_run", "review", "trust"):
         if opts.get(flag):
             argv.append("--" + flag.replace("_", "-"))
     for opt in ("model", "effort"):
@@ -238,7 +238,7 @@ class Bridge:
         """Runs one command. Returns False when the bridge should exit."""
         cmd = msg.get("cmd")
         if cmd == "run":
-            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "model", "effort", "via", "mode")}
+            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "trust", "model", "effort", "via", "mode")}
             if not opts.get("mode"):
                 opts["mode"] = self.mac_mode
             if msg.get("via") == "live":

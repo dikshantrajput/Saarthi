@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("task", nargs="?", help="what you want done (asked for if omitted)")
     ap.add_argument("--auto", action="store_true", help="don't ask before normal actions (risky ones still ask)")
+    ap.add_argument("--trust", action="store_true",
+                    help="with --auto: don't ask before risky shell commands or scripts either; sending, "
+                         "deleting, buying, sudo and shutting down still ask")
     ap.add_argument("--review", action="store_true",
                     default=os.environ.get("SAARTHI_REVIEW", "").lower() in ("1", "true", "yes"),
                     help="ask 'did it work?' after each task; only confirmed runs become recipes")

@@ -62,6 +62,53 @@ enum Permissions {
     }
 }
 
+/// Desktop, Documents and Downloads. macOS asks about each one the first time Saarthi (or the engine,
+/// its child) opens it, which used to happen in the middle of a task. Setup asks for all three at
+/// once instead, or the person turns on Full Disk Access, one switch that covers every folder.
+enum Folders {
+    static let names = ["Desktop", "Documents", "Downloads"]
+    static let fullDiskPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+    private static let home = FileManager.default.homeDirectoryForCurrentUser.path
+    private static let askedKey = "foldersAsked"
+
+    /// Full Disk Access: the privacy database is readable only with it. Opening it shows no prompt.
+    static var fullDiskAccess: Bool {
+        guard let h = FileHandle(forReadingAtPath: home + "/Library/Application Support/com.apple.TCC/TCC.db")
+        else { return false }
+        try? h.close()
+        return true
+    }
+
+    /// All three folders can be opened. Only checked after setup asked (opening one before that
+    /// is what shows macOS's question), or with Full Disk Access.
+    static var granted: Bool {
+        if fullDiskAccess { return true }
+        guard UserDefaults.standard.bool(forKey: askedKey) else { return false }
+        return names.allSatisfy { (try? FileManager.default.contentsOfDirectory(atPath: home + "/" + $0)) != nil }
+    }
+
+    /// Opens System Settings at Full Disk Access, and the Applications folder with Saarthi selected,
+    /// so it can be dragged into the list (or added with +). Reading the privacy database first lets
+    /// macOS list Saarthi there on versions that add apps that tried.
+    static func requestFullDisk() {
+        _ = fullDiskAccess
+        Permissions.open(fullDiskPane)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        }
+    }
+
+    /// Opens each folder once, so macOS asks about all three now, one after the other.
+    static func request(_ done: @escaping (Bool) -> Void) {
+        UserDefaults.standard.set(true, forKey: askedKey)
+        DispatchQueue.global(qos: .userInitiated).async {
+            for n in names { _ = try? FileManager.default.contentsOfDirectory(atPath: home + "/" + n) }
+            let ok = granted
+            DispatchQueue.main.async { done(ok) }
+        }
+    }
+}
+
 /// A system-wide shortcut through Carbon's RegisterEventHotKey, which needs no permission.
 /// It reports both key down and key up, for push to talk (hold) as well as a tap. Each HotKey has
 /// its own id: the app has two (open / push to talk, and live voice).

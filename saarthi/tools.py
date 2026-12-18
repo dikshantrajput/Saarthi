@@ -20,7 +20,7 @@ from saarthi.macos import (
     osascript,
     sh,
 )
-from saarthi.safety import risk_reason
+from saarthi.safety import always_asks, risk_reason
 
 
 def fn(name: str, description: str, props: dict) -> dict:
@@ -306,6 +306,9 @@ def gate(io, name: str, a: dict, ax) -> tuple[bool, str | None]:
     label = label_for(name, a, ax)
     label_of = ax.label_of if ax is not None else None
     risk = risk_reason(name, a, label_of)
+    if risk and getattr(io, "trust", False) and getattr(io, "auto", False) and not always_asks(name, a, risk):
+        io.say(f"    {label}  (allowed: {risk})")  # allow risky steps is on: shown, not asked
+        return True, ""
     if risk or not (name in NO_ASK or read_only_call(name, a)):
         approved, reason = io.confirm(label, risk, describe(name, a, label_of))
         if not approved:

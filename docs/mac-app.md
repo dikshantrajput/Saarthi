@@ -132,7 +132,7 @@ Or do it in Terminal instead of steps 2–3:
 xattr -dr com.apple.quarantine /Applications/Saarthi.app
 ```
 
-Only do this for a build you got directly from the person who made it.
+Only do this for a copy downloaded from the official [Releases](https://github.com/dikshantrajput/Saarthi/releases) page, or one you built yourself.
 
 ## First run
 
@@ -228,6 +228,11 @@ route instead of failing.
 
   Risky steps (`rm`, `sudo`, send, delete, buy…) are marked **⚠**. They always ask, even with
   auto-approve on, and need a click: Return doesn't count. These are the same rules as in the terminal.
+
+  Settings → General → **Allow risky commands too** (needs auto-approve, off by default) lets other
+  risky-looking shell commands and scripts (`mv`, `curl`, `kill`, `git push`, writing into a file…)
+  run without asking; they still show in the step list. Sending, deleting, buying, `sudo`,
+  shutting down, and buttons named like Send, Delete or Buy still ask. Tasks from the phone always ask.
 - **Stop:** takes effect before the next step. A model call already in flight finishes first. If
   that takes more than 8 seconds, **Force stop** restarts the engine.
 - **Settings:**

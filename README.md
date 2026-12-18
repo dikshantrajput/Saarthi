@@ -38,12 +38,22 @@ An open-source alternative to OpenAI's Skydive: no ChatGPT plan needed, it runs 
 
 1. **Download** [Saarthi.dmg](https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg),
    open it, and drag **Saarthi** to **Applications**.
-2. **Open it.** The app isn't notarized by Apple yet, so the first time macOS blocks it. Click **Done**, then
-   go to **System Settings → Privacy & Security** and click **Open Anyway**.
-   ([Step-by-step](docs/mac-app.md#for-testers-opening-an-unsigned-download))
+2. **Open it, and allow it once.** The app isn't signed with an Apple Developer ID or notarized yet,
+   so the first time you open it macOS blocks it ("Apple could not verify Saarthi is free of malware").
+   This happens only once:
+   1. Click **Done** (not Move to Trash).
+   2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click
+      **Open Anyway** next to the Saarthi message.
+   3. Enter your password, then click **Open Anyway** again.
+
+   Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Saarthi.app`. Only do this for a
+   copy downloaded from this repo's [Releases](https://github.com/dikshantrajput/Saarthi/releases).
+   ([More detail](docs/mac-app.md#for-testers-opening-an-unsigned-download))
 3. **Set up.** A window lists the permissions. Turn on **Accessibility** (needed for every task), and
-   **Screen Recording** and **Microphone** if you want screen control and voice. Each line turns green as
-   you go.
+   **Screen Recording** and **Microphone** if you want screen control and voice, and turn on **Full Disk Access**
+   (one switch for every folder, so tasks never stop to ask; macOS doesn't let apps ask for it, so setup
+   opens the right page). If you'd rather not, **Allow just Desktop, Documents and Downloads** asks about
+   those three at once instead. Each line turns green as you go.
 4. **Add your OpenAI key** when it asks. It's kept in your Mac's Keychain.
 5. **Try it.** Press **⌥ Space** and type `volume 30`, then `what's on my calendar today`.
 
@@ -158,6 +168,12 @@ ask even with `--auto`, and need an explicit `y`:
 - destructive-looking commands (`rm`, `sudo`, `send`, `delete`, ...)
 - buttons and menus named like Delete, Send, Buy, Sign Out
 - delete key combos
+
+**Fewer questions:** add `--trust` to `--auto` (in the Mac app: Settings → General → **Allow risky
+commands too**) and risky-looking shell commands and scripts (`mv`, `curl`, `kill`, `git push`, writing
+into a file, ...) run without asking. They're still shown in the step list. Sending, deleting (`rm`,
+Trash), buying or paying, `sudo` and shutting down still ask, and so do buttons named like Send,
+Delete or Buy. Off by default. Phone tasks always ask.
 
 Run `saarthi --help` for every option.
 

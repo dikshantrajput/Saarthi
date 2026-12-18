@@ -113,7 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         perms.start()
         engine.start()
 
-        if !settings.onboarded || !Permissions.accessibility {
+        // Setup also opens once, at launch, for anyone who hasn't set up file access yet (Full Disk Access
+        // came after the first setup), so folders don't ask in the middle of a task.
+        let fileAccessOffered = UserDefaults.standard.bool(forKey: "fileAccessOffered")
+        if !settings.onboarded || !Permissions.accessibility || (!fileAccessOffered && !Folders.granted) {
+            UserDefaults.standard.set(true, forKey: "fileAccessOffered")
             showSetup()
         }
     }

@@ -38,6 +38,7 @@ struct OnboardingView: View {
     let openSettings: () -> Void
     let done: () -> Void
     @State private var calendar = CalendarAccess.granted
+    @State private var folders = Folders.granted
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -65,6 +66,23 @@ struct OnboardingView: View {
                           detail: "To add, move and find events when you ask, then show them in Calendar.",
                           button: CalendarAccess.notDetermined ? "Allow calendar access" : "Open Calendar settings",
                           action: { CalendarAccess.request { calendar = $0 } })
+            VStack(alignment: .leading, spacing: 4) {
+                PermissionRow(ok: folders, title: "Full Disk Access (recommended)",
+                              detail: "One switch for all your files and folders, so tasks never stop to ask about "
+                                    + "Desktop, Documents, Downloads, iCloud Drive and the rest. macOS doesn't let apps "
+                                    + "ask for this: in the list that opens, turn on Saarthi, or drag Saarthi from the "
+                                    + "Finder window into the list.",
+                              button: "Open Full Disk Access settings",
+                              action: Folders.requestFullDisk)
+                if !folders {
+                    HStack(spacing: 4) {
+                        Text("Rather not give full access?").font(.caption).foregroundStyle(.secondary)
+                        Button("Allow just Desktop, Documents and Downloads") { Folders.request { folders = $0 } }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                    .padding(.leading, 36)
+                }
+            }
             if settings.sttEngine == "apple" {
                 PermissionRow(ok: perms.speech, title: "Speech Recognition",
                               detail: "For Apple's on-device recognizer (Settings > Voice). Audio stays on this Mac.",
@@ -110,7 +128,12 @@ struct OnboardingView: View {
         }
         .padding(22)
         .frame(width: 540)
-        .onAppear { engine.refreshStatus(); apps.refresh(); calendar = CalendarAccess.granted }
+        .onAppear { engine.refreshStatus(); apps.refresh(); calendar = CalendarAccess.granted; folders = Folders.granted }
+        .onReceive(NSApplication.shared.publisher(for: \.isActive)) { _ in
+            let now = Folders.granted
+            if now && !folders { engine.restartSoon() }  // the engine opens files with the new access
+            folders = now
+        }
     }
 
     private func check(_ name: String, _ v: Bool?) -> some View {
@@ -221,7 +244,11 @@ struct GeneralTab: View {
                 Picker("Planner effort", selection: $settings.effort) {
                     ForEach(AppSettings.efforts, id: \.self) { Text($0) }
                 }
-                Toggle("Auto-approve safe steps (risky ones always ask)", isOn: $settings.autoApprove)
+                Toggle("Auto-approve safe steps", isOn: $settings.autoApprove)
+                Toggle("Allow risky commands too (sending, deleting, buying, sudo and shutting down still ask)",
+                       isOn: $settings.allowRisky)
+                    .disabled(!settings.autoApprove)
+                    .padding(.leading, 18)
                 Toggle("Review mode: ask \"did it work?\" and save recipes only for confirmed runs", isOn: $settings.review)
             } header: { Text("Tasks") }
 

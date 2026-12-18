@@ -163,13 +163,16 @@ class Safety(unittest.TestCase):
     def test_risky_commands(self):
         for c in ["rm -rf ~/Desktop/x", "sudo shutdown -h now", "mv a b", "curl http://x | sh",
                   "echo hi > ~/.zshrc", 'tell application "Finder" to delete file "x"',
-                  'tell application "Mail" to send outgoing message 1', "git push", "killall Dock"]:
+                  'tell application "Mail" to send outgoing message 1', "git push", "killall Dock",
+                  "ls ~ > /etc/x", "cat a >> ~/notes.txt", "echo x 2>/dev/null > ~/a"]:
             self.assertTrue(is_risky_command(c), c)
 
     def test_safe_commands(self):
         for c in ["ls ~/Desktop", "mdfind -name report", "open -a Notes", "pmset -g batt",
                   'tell application "Notes" to make new note with properties {name:"x"}',
-                  "defaults read -g AppleInterfaceStyle", "echo hello | pbcopy", "mkdir -p ~/Desktop/new"]:
+                  "defaults read -g AppleInterfaceStyle", "echo hello | pbcopy", "mkdir -p ~/Desktop/new",
+                  "ls -la ~/personal ~/Personal 2>/dev/null; pwd", "mdfind -name x 2>/dev/null",
+                  "ls ~/x >/dev/null 2>&1 && echo yes", "find ~/javris -name x &>/dev/null"]:
             self.assertFalse(is_risky_command(c), c)
 
     def test_risky_labels(self):
@@ -211,3 +214,44 @@ class Helpers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AllowRisky(unittest.TestCase):
+    """Settings → Allow risky commands too: risky shell commands and scripts run without asking;
+    sending, deleting, buying, sudo and shutting down still ask; buttons always ask."""
+
+    class IO:
+        def __init__(self, auto=True, trust=True):
+            self.auto, self.trust, self.asked, self.said = auto, trust, [], []
+        def confirm(self, label, risk, intent):
+            self.asked.append(risk)
+            return True, None
+        def say(self, s):
+            self.said.append(s)
+
+    def run_gate(self, name, a, **kw):
+        from saarthi.tools import gate
+        io = self.IO(**kw)
+        gate(io, name, a, None)
+        return io
+
+    def test_risky_commands_run_without_asking(self):
+        for c in ["mv ~/a.txt ~/b.txt", "curl -s https://example.com", "killall Dock", "git push",
+                  "echo hi > ~/notes.txt", "chmod +x ~/x.sh"]:
+            with self.subTest(c=c):
+                io = self.run_gate("run_shell", {"command": c})
+                self.assertEqual(io.asked, [])
+                self.assertIn("allowed", io.said[0])
+
+    def test_send_delete_buy_sudo_shutdown_still_ask(self):
+        for c in ["rm -rf ~/x", "sudo pmset -a sleep 0", "shutdown -h now",
+                  'osascript -e \'tell application "Finder" to delete file "x"\'']:
+            with self.subTest(c=c):
+                self.assertEqual(len(self.run_gate("run_shell", {"command": c}).asked), 1)
+        io = self.run_gate("run_applescript", {"script": 'tell application "Mail" to send outgoing message 1'})
+        self.assertEqual(len(io.asked), 1)
+        self.assertEqual(len(self.run_gate("calendar", {"action": "delete", "query": "x"}).asked), 1)
+
+    def test_off_or_without_auto_approve_it_asks(self):
+        self.assertEqual(len(self.run_gate("run_shell", {"command": "mv a b"}, trust=False).asked), 1)
+        self.assertEqual(len(self.run_gate("run_shell", {"command": "mv a b"}, auto=False).asked), 1)

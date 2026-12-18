@@ -142,6 +142,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<string>Saarthi adds, moves and finds calendar events when you ask it to, then shows them to you in Calendar.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Saarthi listens only while you hold its shortcut or mic button, or during a live call you start, so you can say a task, answer a safe approval, or say stop. Nothing is recorded to disk.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Saarthi finds and works with files on your Desktop when a task needs them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Saarthi finds and works with files in Documents when a task needs them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Saarthi finds and works with files in Downloads when a task needs them.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>If you choose Apple's recognizer in Settings > Voice, Saarthi turns your speech into text on this Mac.</string>
 	<key>NSHumanReadableCopyright</key><string>Saarthi ${VERSION}</string>
