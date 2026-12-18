@@ -9,8 +9,10 @@ from saarthi.intents import describe
 from saarthi.keyboard import press_combo, type_text
 from saarthi.macos import (
     HOME,
+    HOME_SCAN_MESSAGE,
     app_dictionary,
     find_files,
+    home_scan,
     list_shortcuts,
     media_key,
     open_app,
@@ -48,7 +50,7 @@ INTENT = {"type": "string", "description": "what this does for the user, under 1
 TOOLS = [
     # one-shot, no UI
     fn("run_shell", "Run a zsh command (cwd = home) and get its output. Prefer this for anything a CLI can do: "
-       "files (mdfind, ls, mkdir, cp), system (pmset, networksetup, defaults read), media (ffmpeg), "
+       "files (ls, mkdir, cp; to locate by name use find_files, never find/du/grep -r over ~), system (pmset, networksetup, defaults read), media (ffmpeg), "
        "clipboard (pbcopy/pbpaste), apps (open -a). Exit code 0 with no output means success.",
        {"command": {"type": "string"}, "intent": INTENT}),
     fn("run_applescript", "Run AppleScript via osascript and return its output. Only when there's no accessibility, "
@@ -74,7 +76,8 @@ TOOLS = [
        {"app": {"type": "string"}, "query": NSTR}),
     fn("list_shortcuts", "Read-only. List the user's Shortcuts (Shortcuts app).", {}),
     fn("run_shortcut", "Run one of the user's Shortcuts by exact name.", {"name": {"type": "string"}}),
-    fn("find_files", "Read-only. Find files in the home folder by name via Spotlight.", {"query": {"type": "string"}}),
+    fn("find_files", "Read-only. Find files and folders in the home folder by name via Spotlight (no "
+       "permission prompts).", {"query": {"type": "string"}}),
     fn("open_app", "Open or focus a macOS app by name.", {"name": {"type": "string"}}),
     fn("open_url", "Open a URL or deep link (https://, x-apple.systempreferences:, spotify:, mailto:, ...). "
        "Prefer direct/search URLs over clicking through a site.",
@@ -316,6 +319,8 @@ def gate(io, name: str, a: dict, ax) -> tuple[bool, str | None]:
 
 def execute_tool(name: str, a: dict, ax) -> tuple[bool, str]:
     if name == "run_shell":
+        if home_scan(a["command"]):
+            return False, HOME_SCAN_MESSAGE
         ok, out = sh(["/bin/zsh", "-c", a["command"]], timeout=60, cwd=HOME)
         return ok, (out[:4000] or ("Success (no output)" if ok else "Failed (no output)"))
     if name == "run_applescript":
