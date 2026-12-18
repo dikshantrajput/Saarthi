@@ -1,0 +1,21 @@
+# Cloudflare Pages response headers (other hosts ignore this file).
+# Paths don't overlap on purpose: when two rules set the same header, Cloudflare joins the values.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), geolocation=(), payment=(), microphone=(self)
+
+# File names aren't versioned, so CSS and JS are cached briefly; edits show within an hour.
+/assets/css/*
+  Cache-Control: public, max-age=3600
+/assets/js/*
+  Cache-Control: public, max-age=3600
+/assets/img/*
+  Cache-Control: public, max-age=604800
+/assets/video/*
+  Cache-Control: public, max-age=604800
+/assets/voice-demo/*
+  Cache-Control: public, max-age=604800
+/assets/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

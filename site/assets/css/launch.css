@@ -304,3 +304,5 @@ button:active,.button:active,.get:active,.vd-options label:active,.gallery-selec
  .workflow article{grid-template-columns:84px minmax(0,1fr)}.feature-copy{padding:14px}
  .vd-options span{padding-inline:12px}
 }
+.hero-copy small a {text-decoration:underline;text-underline-offset:3px}
+.hero-copy small {text-wrap:balance}

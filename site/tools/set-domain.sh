@@ -15,7 +15,9 @@ s = re.sub(r'\n<link rel="canonical"[^>]*>|\n<meta property="og:url"[^>]*>', "",
 s = s.replace('<!-- SITE_URL: tools/set-domain.sh adds the canonical link and absolute og:url/og:image here -->',
               '<!-- SITE_URL: tools/set-domain.sh adds the canonical link and absolute og:url/og:image here -->\n'
               f'<link rel="canonical" href="{url}">\n<meta property="og:url" content="{url}">')
-s = re.sub(r'(<meta (?:property="og:image"|name="twitter:image") content=")[^"]*og\.png"', rf'\1{url}assets/img/og.png"', s)
+# Share previews need an absolute image URL; keep whichever image the page names.
+s = re.sub(r'(<meta (?:property="og:image"|name="twitter:image") content=")(?:https?://[^"]*?/)?(assets/[^"]+)"',
+           lambda m: f'{m[1]}{url}{m[2]}"', s)
 open(p, "w").write(s)
 open("sitemap.xml", "w").write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>{url}</loc></url>\n</urlset>\n')
 open("robots.txt", "w").write(f"User-agent: *\nAllow: /\n\nSitemap: {url}sitemap.xml\n")

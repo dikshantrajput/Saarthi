@@ -50,11 +50,22 @@ VIDEOS.md               the shot list, recording setup and ffmpeg commands
    GitHub release has an asset named exactly `Saarthi.dmg` (what `scripts/build_app.sh` makes):
    `gh release create v0.1.0 dist/Saarthi.dmg --title "Saarthi 0.1.0" --notes "..."`.
 
-## Deploy (not done yet)
+## Deploy
 
-The `site/` folder is the whole site; any static host works.
+The `site/` folder is the whole site: no build step, about 11 MB, largest file 3.2 MB. Any static host
+works. The two that fit best, both free:
 
-**GitHub Pages:** add `.github/workflows/pages.yml`:
+**Cloudflare Pages (recommended).** Free with no bandwidth cap (the films are most of the traffic),
+a fast CDN in India, and it reads `_headers` for caching and security headers.
+1. dash.cloudflare.com → Workers & Pages → Create → Pages → **Connect to Git** → pick the repo.
+2. Framework preset **None**, build command empty, **build output directory `site`**.
+3. Every push to `main` deploys; pull requests get preview URLs. The site is live at
+   `https://<project>.pages.dev` straight away.
+4. Custom domain: the project → Custom domains → Set up a domain. If the domain is registered at (or
+   moved to) Cloudflare, DNS and HTTPS are set up for you.
+
+**GitHub Pages.** Fine too, and the simplest once the repo is public. It ignores `_headers`, so
+caching is GitHub's default (10 minutes). Add `.github/workflows/pages.yml`:
 
 ```yaml
 name: Pages
@@ -74,12 +85,14 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-Then Settings → Pages → Source: GitHub Actions. The site is at
-`https://dikshantrajput.github.io/Saarthi/` (Pages on a private repo needs a paid plan). All paths are
-relative, so it works under that sub-path.
+Then Settings → Pages → Source: GitHub Actions. All paths are relative, so it works at
+`https://dikshantrajput.github.io/Saarthi/` and on a custom domain.
 
-**Vercel:** New Project → import the repo → Root Directory `site`, Framework Preset "Other", no build
-command, output directory `.`. Or from the CLI: `cd site && vercel` (preview) and `vercel --prod`.
+**After the domain is live**, run `tools/set-domain.sh https://your.domain/` once and commit: share
+previews need the absolute image URL it writes.
+
+Vercel and Netlify work as well, but Vercel's free plan is for non-commercial use only, and Netlify's
+free plan has a monthly usage allowance.
 
 ## Regenerating images
 
