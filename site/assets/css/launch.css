@@ -136,7 +136,7 @@ footer {padding-block:34px}#replay {min-height:36px}
 .vd-heading {padding:4px 4px 0}.vd-heading .label {margin:0 0 5px}.vd-heading h2 {font-size:clamp(24px,2.8vw,40px);letter-spacing:-.045em}
 .voice-demo button {border:1px solid #cad6ca;border-radius:24px;background:#fff;color:#244236;font-size:14px;min-height:42px;padding:8px 16px}
 #vd-mic {width:125px;flex:none}
-.vd-options {border:0;display:flex;gap:6px;padding:0;margin:16px 0}
+.vd-options {border:0;min-width:0;padding:0;margin:16px 0}.vd-pills {position:relative;display:flex;flex-wrap:wrap;gap:6px}
 .vd-options legend {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .vd-options label {position:relative;cursor:pointer}.vd-options input {position:absolute;opacity:0}
 .vd-options span {display:block;padding:8px 16px;border:1px solid #d7ded5;border-radius:30px;font-size:14px}.vd-options input:checked+span {background:#243f34;border-color:#243f34;color:white}
@@ -155,15 +155,14 @@ footer {padding-block:34px}#replay {min-height:36px}
 #vd-dialog {padding:0;border:0;background:#101914;max-width:100vw;max-height:100dvh;width:100vw;height:100dvh;margin:0}
 #vd-dialog img {display:block;width:100%;height:100%;object-fit:contain}
 #vd-dialog::backdrop {background:#101914}#vd-close {position:absolute;top:12px;right:12px}
-@media(max-width:650px){.voice-demo{margin-top:24px;border-radius:16px}.vd-heading{align-items:start}.vd-heading h2{font-size:24px}.vd-heading .label{font-size:10px}#vd-mic{width:92px;font-size:12px;padding:5px}.vd-options {gap:4px;margin:12px 0}.vd-options label{flex:1;text-align:center}.vd-options span{font-size:12px;padding:8px 2px}.vd-monitor{border-radius:7px}#vd-expand{bottom:4px;right:4px;min-height:32px;padding:4px 9px}#vd-expand span{display:none}.vd-console{display:grid;gap:12px;padding-top:12px}.vd-transport{width:auto;min-height:52px;display:grid;grid-template-columns:123px 1fr;align-items:center;gap:10px;text-align:left}#vd-play{min-width:0;padding-inline:8px;font-size:13px}#vd-status{margin:0}.vd-quotes{font-size:15px}}
+@media(max-width:650px){.voice-demo{margin-top:24px;border-radius:16px}.vd-heading{align-items:start}.vd-heading h2{font-size:24px}.vd-heading .label{font-size:10px}#vd-mic{width:92px;font-size:12px;padding:5px}.vd-monitor{border-radius:7px}#vd-expand{bottom:4px;right:4px;min-height:32px;padding:4px 9px}#vd-expand span{display:none}.vd-console{display:grid;gap:12px;padding-top:12px}.vd-transport{width:auto;min-height:52px;display:grid;grid-template-columns:123px 1fr;align-items:center;gap:10px;text-align:left}#vd-play{min-width:0;padding-inline:8px;font-size:13px}#vd-status{margin:0}.vd-quotes{font-size:15px}}
 .vd-stage {width:100%;height:100%;background:#16271e}
 .vd-stage #vd-screen,.vd-stage video {width:100%;height:100%;display:block;object-fit:contain}
 .vd-stage [hidden] {display:none!important}
 #vd-close,#vd-expand {z-index:1}
-.vd-options {flex-wrap:wrap}.vd-options label {flex:none}
 .remote-chapters {display:grid;gap:5px;margin:24px 0 8px}
 .remote-chapters button {display:grid;grid-template-columns:38px 1fr auto;align-items:center;text-align:left;gap:12px;border:1px solid transparent;border-bottom-color:#dce3d8;border-radius:10px;background:transparent;padding:10px 12px}
-.remote-chapters button:hover,.remote-chapters [aria-current=true]{background:#e7eee3;border-color:#ccd9c8}
+.remote-chapters [aria-current=true]{background:#e7eee3;border-color:#ccd9c8}@media(hover:hover){.remote-chapters button:hover{background:#e7eee3;border-color:#ccd9c8}}
 .chapter-symbol {display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#dce8d9;color:#36533f;font-weight:650}
 .remote-chapters b,.remote-chapters small{display:block}.remote-chapters small,.remote-chapters time {font-size:12px;color:var(--dim)}.remote-chapters time{font-variant-numeric:tabular-nums}
 #remote {grid-template-columns:minmax(260px,.85fr) minmax(0,1.4fr);gap:clamp(24px,4vw,72px)}
@@ -173,6 +172,135 @@ footer {padding-block:34px}#replay {min-height:36px}
 #remote .bus-film figcaption>p {margin-top:8px;max-width:55ch}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media(hover:hover) and (pointer:fine){body,a,button,summary,.vd-options label,.gallery-select label {cursor:url(../img/saarthi-pointer.png) 2 2,auto}input,textarea {cursor:text}}
-@media(max-width:850px){#remote{grid-template-columns:1fr}.remote-copy{display:contents}.remote-copy .label,.remote-copy h2,.remote-copy .lead,.remote-copy .text-link{margin:0}#remote{gap:12px}.remote-copy .remote-chapters{order:2;margin:0}.remote-copy .text-link{order:3;justify-self:start}#remote .bus-film{order:1}.vd-options label{flex:1 0 auto}}
+@media(max-width:850px){#remote{grid-template-columns:1fr}.remote-copy{display:contents}.remote-copy .label,.remote-copy h2,.remote-copy .lead,.remote-copy .text-link{margin:0}#remote{gap:12px}.remote-copy .remote-chapters{order:2;margin:0}.remote-copy .text-link{order:3;justify-self:start}#remote .bus-film{order:1}}
 .header-icon {display:grid;place-items:center;width:34px;height:34px;border-radius:50%}.header-icon:hover{background:#e7eee3}.header-icon svg {width:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.header-end{gap:8px}
 @media(max-width:560px){.header-icon{display:none}}
+
+/* Phones and tablets. Kept last so it wins over the component rules above. */
+html {-webkit-text-size-adjust:100%;text-size-adjust:100%}
+a,button,summary,label {touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.get,#menu,.wordmark {white-space:nowrap}
+button:active,.button:active,.get:active,.vd-options label:active,.gallery-select label:active {opacity:.75}
+@media(max-width:900px){
+ header nav{display:none}#menu{display:inline-flex}
+ #mobile-menu:not([hidden]){display:grid;padding:4px var(--pad) 12px}
+ #mobile-menu a{display:flex;align-items:center;min-height:48px;padding:0;font-size:17px;border-bottom:1px solid var(--line)}#mobile-menu a:last-child{border:0}
+}
+/* Fingers need 44px */
+@media(max-width:900px),(pointer:coarse){
+ .get,#menu,.wordmark,.text-link,footer a,.install li a{display:inline-flex;align-items:center;min-height:44px}
+ header nav a{display:inline-flex;align-items:center;min-height:44px}
+ .header-icon{width:44px;height:44px}
+ .text-link{margin-top:8px}
+ .voice-demo button{min-height:44px}
+ .voice-demo #vd-expand{min-width:44px;min-height:44px}
+ .voice-top span,.date-tile,.time-row time{font-size:12px}
+ .vd-options span,.gallery-select span{display:flex;align-items:center;justify-content:center;min-height:44px;padding-block:0;white-space:nowrap}
+}
+@media(max-width:650px){
+ .hero-copy small,.vd-speaker,#vd-status,.case-stage figcaption,.remote-chapters small,.remote-chapters time,.poses span{font-size:13px}
+ .vd-heading .label{font-size:12px}
+ .feature-copy p{font-size:16px}.dialogue p{font-size:15px}
+ .hero-copy>p{text-wrap:balance}
+ #vd-mic{width:112px;font-size:13px;padding:5px 8px}
+ /* One swipeable row, running to the card's edges so the cut-off pill shows there is more */
+ .vd-options{margin:10px -12px 8px}
+ .vd-pills{flex-wrap:nowrap;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:6px 16px;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16px calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,transparent,#000 16px calc(100% - 16px),transparent)}
+ .vd-pills::-webkit-scrollbar{display:none}
+ .vd-pills label{flex:none}
+ .vd-options span{font-size:15px;padding-inline:17px}
+ .gallery-select{gap:8px}.gallery-select span{min-height:48px;font-size:15px}
+ /* Play sits right under the screen; the quote below takes only the room it needs */
+ .vd-transport{order:-1;grid-template-columns:auto 1fr;min-height:0}
+ #vd-play{width:140px;font-size:14px}
+ .vd-quotes{font-size:16px;min-height:2.7em}.vd-quotes q[aria-hidden=true]{display:none}
+ .remote-chapters button{padding-inline:8px}.remote-chapters small{text-wrap:balance}
+ .desktop-voice{grid-template-columns:minmax(0,1fr)}
+ #remote{gap:16px}
+ footer{column-gap:20px;row-gap:4px}footer a{font-size:15px}
+}
+@media(max-width:360px){
+ header{padding-inline:12px}.header-end{gap:5px}
+ .wordmark{font-size:20px;gap:6px}.wordmark img{width:26px;height:26px}
+ .get,#menu{padding-inline:10px;font-size:13px}
+ .hero h1{font-size:38px}.section h2,.section-head h2{font-size:34px}.gallery-heading br{display:none}
+ .vd-heading h2{font-size:22px}.vd-options span{padding-inline:14px}
+ .desktop-voice{padding:24px 16px}.voice-stage{padding:10px}.voice-top span{white-space:nowrap}
+ .voice-wave{gap:2px}.voice-wave i{width:3px}
+ .gallery-select span{font-size:14px}
+ .case-copy,.case-stage{padding:20px}
+}
+/* Full screen on an upright phone: turn the wide desktop sideways so it fills the display */
+@media(max-width:650px) and (orientation:portrait){
+ #vd-dialog .vd-stage{position:absolute;top:50%;left:50%;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg)}
+}
+/* Phone on its side: keep each video within the screen height */
+@media(max-height:500px) and (orientation:landscape){
+ .vd-monitor{max-width:calc((100dvh - 24px) * 1.6);margin-inline:auto}
+ #remote .bus-film video{max-height:calc(100dvh - 24px)}
+}
+
+/* Phone type and spacing: one scale (40 / 32 / 20 / 16 / 14 / 12), one left edge, one rhythm. */
+@media(max-width:760px){
+ :root{--pad:20px}
+ .hero h1,.section h2,.section-head h2,.companion h2,.vd-heading h2,.section h3{letter-spacing:-.035em;line-height:1.1}
+ .hero h1{font-size:clamp(34px,10.2vw,44px)}
+ .section h2,.section-head h2,.companion h2{font-size:32px}
+ .section h3,.feature-copy h3{font-size:20px}
+ .case-copy h3{font-size:26px;line-height:1.18;letter-spacing:-.025em;text-wrap:balance}
+ .lead,.feature-copy p{font-size:16px}
+ .install strong{font-size:18px}.poses strong{font-size:16px;margin-top:8px}
+ .hero-copy small,.vd-speaker,#vd-status,.case-stage figcaption,.remote-chapters small,.remote-chapters time,.poses span,.draft>p,.case-status,.sound p{font-size:14px}
+ .label{font-size:12px;margin-bottom:10px}
+ .wordmark{font-size:21px;letter-spacing:-.04em}
+ p{text-wrap:pretty}
+
+ .section{padding-block:36px}
+ .hero,.desktop-voice,.faq{margin-inline:8px;border-radius:24px}
+ .desktop-voice,.faq{max-width:none;padding:28px 20px;margin-block:36px}
+ .task-gallery{padding-top:36px}
+ .companion{margin:0;padding-inline:var(--pad);border:0}
+ .install{margin-top:36px;padding-block:48px;gap:28px}
+ .section-head,.gallery-heading,.companion{text-align:left}
+ .companion-intro{margin:10px 0 0;max-width:none}
+ .section-head h2 br{display:none}
+ .workflow{margin-top:20px;gap:12px}.gallery-select{margin:18px 0 12px}.poses{margin-top:24px;text-align:center}.poses li{align-content:start}.poses li::before{inset:82px 10% auto}
+
+ /* Feature cards: picture beside the words, so all three fit on one screen */
+ .workflow article{display:grid;grid-template-columns:104px minmax(0,1fr)}
+ .feature-art{height:100%;aspect-ratio:auto}
+ .feature-copy{padding:16px}.workflow p{margin-top:6px;font-size:15px;line-height:1.45}
+ .case-copy{padding:22px 20px}.case-copy>p:last-child{margin-top:10px}
+ .case-stage{min-height:0;padding:20px}
+ .case{border-radius:20px}
+
+ .remote-chapters{gap:0}
+ .remote-chapters button{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 0}
+ .remote-chapters button:last-child{border-bottom:0}
+ .remote-chapters [aria-current=true]{box-shadow:-8px 0 #e7eee3,8px 0 #e7eee3}
+ #remote .bus-film figcaption{padding:16px}
+ .questions details:last-child{border:0}.faq{padding-bottom:12px}
+ footer{padding-block:24px}
+}
+@media(max-width:650px){
+ .voice-demo{padding:16px 14px;border-radius:18px}
+ .vd-heading{padding:0}.vd-heading h2{font-size:22px}
+ .vd-options{margin:12px -14px 8px}.vd-pills{padding-inline:14px}.vd-options span{padding-inline:16px}
+ .vd-console{padding:12px 0 0}.vd-quotes{min-height:0}
+ /* Smaller to look at, still 44px to touch */
+ .get,#vd-expand{position:relative}.get{min-height:38px;padding-block:0}
+ .voice-demo #vd-expand{position:absolute;min-width:36px;min-height:36px;width:36px;padding:0;bottom:8px;right:8px}
+ .get::after,#vd-expand::after{content:'';position:absolute;inset:-4px}
+ /* Menu becomes a two-line icon; its name stays for screen readers */
+ #menu{position:relative;width:44px;padding:0;border:0;font-size:0}
+ #menu::before,#menu::after{content:'';position:absolute;left:11px;width:22px;height:2px;border-radius:2px;background:var(--ink);transition:transform .2s}
+ #menu::before{top:17px}#menu::after{top:25px}
+ #menu[aria-expanded=true]::before{transform:translateY(4px) rotate(45deg)}
+ #menu[aria-expanded=true]::after{transform:translateY(-4px) rotate(-45deg)}
+ header{padding:0 12px 0 20px}
+}
+@media(max-width:360px){
+ .section h2,.section-head h2,.companion h2{font-size:28px}
+ .workflow article{grid-template-columns:84px minmax(0,1fr)}.feature-copy{padding:14px}
+ .vd-options span{padding-inline:12px}
+}

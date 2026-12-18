@@ -84,7 +84,11 @@ function stopDemo() {
 function playExample(key, narrated = true) {
   stopDemo();
   activeExample = key;
-  voiceDemo.querySelector('input[value="'+key+'"]').checked = true;
+  const option = voiceDemo.querySelector('input[value="'+key+'"]');
+  option.checked = true;
+  // On phones the pills are a swipeable row: bring the chosen one to the middle.
+  const pill = option.parentElement, row = pill.parentElement;
+  row.scrollTo({left: pill.offsetLeft - (row.clientWidth - pill.offsetWidth) / 2, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
   for (const quote of voiceDemo.querySelectorAll('[data-quote]')) quote.setAttribute('aria-hidden', String(quote.dataset.quote !== key));
   const result = voiceExamples[key][1][1];
   demoScreen.src = 'assets/voice-demo/' + key + '-poster.webp';

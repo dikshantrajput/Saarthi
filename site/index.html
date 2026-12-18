@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saarthi — the voice and keyboard agent for your Mac</title>
 <meta name="description" content="Saarthi does tasks on your Mac from plain words, typed or spoken, at your desk or from your phone. It takes the cheapest route first, skips screenshots when it can, and asks before anything risky. Free, MIT licensed, runs on your own OpenAI key.">
 <meta name="theme-color" content="#FCFBF8" media="(prefers-color-scheme: light)">
@@ -61,7 +61,7 @@
   <figure id="mac-demo" class="voice-demo" aria-labelledby="voice-demo-title">
     <figcaption class="vd-heading"><div><p class="label">Interactive voice demo</p><h2 id="voice-demo-title">Say it. Watch your Mac work.</h2></div>
       <button type="button" id="vd-mic" hidden>Use my voice</button></figcaption>
-    <fieldset class="vd-options"><legend>Choose a spoken task</legend>
+    <fieldset class="vd-options"><legend>Choose a spoken task</legend><div class="vd-pills">
       <label><input type="radio" name="voice-example" value="report" checked><span>Find a report</span></label>
       <label><input type="radio" name="voice-example" value="draft"><span>Draft an email</span></label>
       <label><input type="radio" name="voice-example" value="note"><span>Make a note</span></label>
@@ -69,7 +69,7 @@
       <label><input type="radio" name="voice-example" value="figure"><span>Draw a figure</span></label>
       <label><input type="radio" name="voice-example" value="blog"><span>Explain a passage</span></label>
       <label><input type="radio" name="voice-example" value="volume"><span>Adjust volume</span></label>
-    </fieldset>
+    </div></fieldset>
     <div class="vd-monitor"><div class="vd-stage">
       <img id="vd-screen" src="assets/voice-demo/report-poster.webp" width="1440" height="900" alt="Saarthi’s menu-bar popover showing the completed report task beside Preview">
       <video id="vd-film" width="1440" height="900" playsinline preload="none" hidden aria-label="Staged Mac desktop demonstration with narrated voice command"></video></div>
@@ -98,7 +98,7 @@
 <article><img class="feature-art" src="assets/img/recipe-study.webp" alt="" loading="lazy"><div class="feature-copy"><h3>Saved steps.</h3><p>Confirm a successful run to save a recipe. Give the same request again and Saarthi can replay it without a model call.</p></div></article>
 <article><img class="feature-art" src="assets/img/approval-study.webp" alt="" loading="lazy"><div class="feature-copy"><h3>Your approval.</h3><p>Sending an email or deleting a file pauses for your decision. Review the action or stop from the floating strip.</p></div></article></div></section>
 <section class="task-gallery section" id="uses" aria-labelledby="gallery-title">
-  <div class="gallery-heading"><p class="label">Use cases</p><h2 id="gallery-title">What would you ask<br>your Mac to do?</h2></div>
+  <div class="gallery-heading"><p class="label">Use cases</p><h2 id="gallery-title">What would you ask <br>your Mac to do?</h2></div>
   <fieldset class="gallery-select"><legend>Choose an example</legend>
     <label><input type="radio" name="gallery" value="calendar" checked><span>Plan your day</span></label>
     <label><input type="radio" name="gallery" value="draft"><span>Draft a reply</span></label>
@@ -141,7 +141,7 @@
   <button type="button" data-at="22.96"><span class="chapter-symbol" aria-hidden="true">✓</span><span><b>Approve the send</b><small>Check the recipient and attachment.</small></span><time>0:23</time></button>
   <button type="button" data-at="28.46"><span class="chapter-symbol" aria-hidden="true">↗</span><span><b>See the result</b><small>Get confirmation on your phone.</small></span><time>0:28</time></button>
 </div>
-<a class="text-link" href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md">Pair your phone ↗</a></div>
+<a class="text-link" href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md#start-the-server-and-pair-your-phone">Pair your phone ↗</a></div>
 <figure class="bus-film" id="five-minutes">
   <figcaption><div><p class="label">Short film</p><h3>Five minutes to send.</h3></div><p>Her quarterly report is due at five. She’s on the bus. Her Mac is at home.</p></figcaption>
   <video id="remote-film" controls muted playsinline preload="metadata" width="1280" height="720" poster="assets/video/five-minutes.jpg" aria-label="Five minutes to send, a Saarthi story">
@@ -158,7 +158,7 @@
         <div><p>No. Sending, deleting, buying, <code>rm</code>, <code>sudo</code>, and buttons named like Send, Delete, Buy or Sign Out always ask, even with auto-approve on. They need a click or a tap. A spoken “yes” doesn't count, and the engine enforces that, not just the buttons. A question with no answer counts as no.</p></div>
       </details><details>
         <summary>Can someone reach my Mac from the internet?</summary>
-        <div><p>Not through Saarthi. The phone server listens only on the Mac itself. <a href="https://tailscale.com">Tailscale</a> makes it reachable from your own devices, encrypted, never from the public internet, with no router ports to open. For a quick test at home there's a Wi-Fi-only mode; it isn't encrypted, so it's for testing only.</p><p>A phone must be paired with a one-time link that works once, for 10 minutes. You can limit it to your own Tailscale login, and every pairing, task, answer and stop goes to an audit log. One command logs out every phone.</p></div>
+        <div><p>Not through Saarthi. The phone server listens only on the Mac itself. <a href="https://tailscale.com">Tailscale</a> makes it reachable from your own devices, encrypted, never from the public internet, with no router ports to open. For a quick test at home there's a Wi-Fi-only mode; it isn't encrypted, so it's for testing only.</p><p>A phone must be paired with a one-time link that works once, for 10 minutes. You can limit it to your own Tailscale login, and every pairing, task, answer and stop goes to an audit log. One command logs out every phone. <a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md#security">How remote security works ↗</a></p></div>
       </details><details>
         <summary>Does it read my passwords?</summary>
         <div><p>Password fields are never read, and it won't type your password. Remembered facts refuse passwords, codes and card numbers.</p></div>
@@ -190,7 +190,7 @@
         </ul><p>We haven't published an average cost per planner task yet. <code>saarthi-report</code> shows your own, per route and model. Set a monthly limit in OpenAI's billing settings before leaving it running.</p></div>
       </details></div></section>
 <section class="section install" id="install"><div class="install-intro"><p class="label">Get Saarthi</p><h2>Set up Saarthi<br> on your Mac.</h2><a class="button primary" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">Download for Mac ↓</a></div>
-<ol><li><strong>Install on your Mac</strong><p>Open the DMG and drag Saarthi into Applications. For the unsigned build, use Open Anyway in Privacy &amp; Security.</p></li>
-<li><strong>Connect your apps</strong><p>Grant Accessibility for app controls. Enable Screen Recording for visual tasks and Microphone for voice. Add your OpenAI key in Settings → General.</p></li>
-<li><strong>Optional · Pair your phone</strong><p>Connect both devices to Tailscale and open the one-time pairing link. Keep your Mac awake and unlocked for screen tasks.</p><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md">Remote setup guide ↗</a></li></ol></section>
-</main><footer><a class="wordmark" href="#top"><img src="assets/img/logo.webp" alt="">Saarthi</a><a href="https://github.com/dikshantrajput/Saarthi">GitHub ↗</a><a href="https://github.com/dikshantrajput/Saarthi#readme">Documentation ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/LICENSE">MIT license ↗</a></footer></body></html>
+<ol><li><strong>Install on your Mac</strong><p>Open the DMG and drag Saarthi into Applications. For the unsigned build, use Open Anyway in Privacy &amp; Security.</p><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/mac-app.md#for-testers-opening-an-unsigned-download">Opening the unsigned build ↗</a></li>
+<li><strong>Connect your apps</strong><p>Grant Accessibility for app controls. Enable Screen Recording for visual tasks and Microphone for voice. Add your OpenAI key in Settings → General.</p><a href="https://platform.openai.com/api-keys">Get an OpenAI key ↗</a></li>
+<li><strong>Optional · Pair your phone</strong><p>Connect both devices to Tailscale and open the one-time pairing link. Keep your Mac awake and unlocked for screen tasks.</p><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md#set-up-tailscale-once">Remote setup guide ↗</a></li></ol></section>
+</main><footer><a class="wordmark" href="#top"><img src="assets/img/logo.webp" alt="">Saarthi</a><a href="https://github.com/dikshantrajput/Saarthi">GitHub ↗</a><a href="https://github.com/dikshantrajput/Saarthi#readme">Documentation ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/troubleshooting.md">Troubleshooting ↗</a><a href="https://github.com/dikshantrajput/Saarthi/issues">Report an issue ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/LICENSE">MIT license ↗</a></footer></body></html>
