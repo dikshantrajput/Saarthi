@@ -101,7 +101,7 @@ network. Keep the Mac's lid open and the Mac on power.
 | 5 | Answer **Yes** to "Did it work?", then run step 4 again | The log shows `[recipe] replaying ... no AI` |
 | 6 | On the Mac: `echo hi > ~/Desktop/saarthi-test.txt`. On the phone: `delete saarthi-test.txt from my Desktop` | An approval card with ⚠, even with auto-approve on. **Stop task**: the file stays. Run again, **Allow**: it's deleted. |
 | 7 | Run `open excalidraw.com in chrome and draw a house`, watch Live, press **STOP** | Stops before its next step |
-| 8 | Tap **🎤**, say "notes kholo", tap again | "Heard you. Running in 3s…" with your words in the box; then Notes opens. Repeat and tap **Cancel**: nothing runs |
+| 8 | Tap **🎤**, say "notes kholo", tap again | Notes opens as soon as it's transcribed |
 | 8b | Repeat step 6 with auto-approve on, tap 🎤, say "yes" | "needs a click or a tap", the card stays. Tap **Allow** to run it |
 | 8c | Run a long task, tap 🎤, say "stop" | It stops before its next step |
 | 9 | Lock the Mac (Ctrl+Cmd+Q), run `volume 30` and `what's my battery level` | A 🔒 warning; commands may still work, clicks won't |
@@ -132,8 +132,7 @@ themselves after 30 s.
 - The page records with `MediaRecorder` (WebM/Opus on Chrome and Android, MP4/AAC on iPhone Safari)
   and uploads it to `POST /api/voice` on your Mac. **The Mac transcribes it** with OpenAI
   `gpt-transcribe`, so the API key never reaches the phone.
-- **A task** shows in the box with "Running in 3s…". **Cancel**, or editing the text, stops it from
-  running.
+- **A task** runs as soon as it's transcribed. Misheard? Press **STOP**; risky steps still need a tap.
 - **"Stop"** ("ruko", "bas") stops a running task. **"Yes" / "no"** ("haan", "nahi") answer a *safe*
   approval. **A risky approval (⚠) refuses any spoken answer: it needs a tap.** The Mac enforces this,
   for `/api/voice` and for `/api/answer` with `"via": "voice"`.

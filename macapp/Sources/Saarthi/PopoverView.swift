@@ -236,14 +236,10 @@ struct PopoverView: View {
                     .focused($focused)
                     .disabled(engine.running)  // keystrokes the agent sends must never land here
                     .onSubmit { voice.submit() }
-                    .onChange(of: voice.draft) { _ in voice.draftEdited() }
                 MicButton(voice: voice).disabled(engine.state != .ready)
                 Button("Run") { voice.submit() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(engine.running || voice.draft.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            if let ends = voice.countdownEnds {
-                CountdownBar(ends: ends, cancel: { voice.cancelCountdown(); focused = true }, runNow: { voice.runNow() })
             }
             if let f = voice.feedback {
                 Text(f).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -378,28 +374,6 @@ struct MicButton: View {
                     voice.stopListening()
                 })
             .help("Hold to talk, release to send")
-    }
-}
-
-/// "Running in 3 s": the heard task is in the field; Cancel (or editing it, or closing the popover) keeps it from running.
-struct CountdownBar: View {
-    let ends: Date
-    let cancel: () -> Void
-    let runNow: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "waveform").foregroundStyle(Color.accentColor)
-            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-                let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))
-                Text("Heard you. Running in \(left) s…").font(.callout)
-            }
-            Spacer()
-            Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-            Button("Run now", action: runNow).buttonStyle(.borderedProminent)
-        }
-        .padding(8)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

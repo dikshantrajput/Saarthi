@@ -66,8 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         voice.runTask = { [weak self] text, dryRun, via in
             guard let self else { return }
             self.handBackFocus()
-            // Let the app that was in front get focus back before the planner looks at it.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.engine.run(text, dryRun: dryRun, via: via) }
+            // The planner looks at the app in front, so start as soon as that's no longer Saarthi
+            // (usually a few milliseconds), and never wait more than 0.25 s.
+            self.whenFocusReturns { self.engine.run(text, dryRun: dryRun, via: via) }
         }
         micWatch.isOurs = { [weak self] in
             guard let self else { return false }
@@ -226,9 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         }
     }
 
-    /// Closing the popover (Esc, clicking elsewhere) cancels a heard task that hasn't run yet.
     func popoverDidClose(_ notification: Notification) {
-        voice.cancelCountdown()
         // Esc: stop talking and drop whatever was waiting to be said.
         if let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 53 {
             voice.stopSpeaking()
@@ -257,6 +256,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     /// Close the popover and give focus back to the app that was in front, so the agent's
     /// clicks, keys and accessibility snapshot go to that app and not to Saarthi.
+    private func whenFocusReturns(_ go: @escaping () -> Void) {
+        let deadline = Date().addingTimeInterval(0.25)
+        func check() {
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if front != ProcessInfo.processInfo.processIdentifier || Date() >= deadline { go(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: check)
+        }
+        check()
+    }
+
     private func handBackFocus() {
         popover.performClose(nil)
         let ownWindowsOpen = [settingsWindow, setupWindow, resultWindow].contains { $0?.isVisible == true }

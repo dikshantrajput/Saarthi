@@ -516,11 +516,10 @@ function setLive(on) {
 
 const voice = {
   rec: null, stream: null, chunks: [], started: 0, downAt: 0, ignoreUp: false, limit: null,
-  countdown: null, muted: localStorage.getItem("saarthi-muted") === "1", unlocked: false,
+  muted: localStorage.getItem("saarthi-muted") === "1", unlocked: false,
   mode: localStorage.getItem("saarthi-speak") || "smart",   // smart | always | never
 };
 const MAX_RECORDING_MS = 30000;
-const RUN_DELAY_S = 3;
 
 function micSupported() {
   return window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder;
@@ -597,7 +596,6 @@ async function startRecording() {
   unlockSpeech();
   stopSpeaking();  // don't record our own voice
   talking(true);
-  cancelCountdown();
   try {
     voice.stream = await navigator.mediaDevices.getUserMedia(
       { audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
@@ -653,39 +651,14 @@ async function upload() {
 
 function onHeard(h) {
   if (h.action === "task") {
+    // Run what was heard straight away. A risky step still needs a tap.
     $("task").value = h.text;
-    startCountdown();
+    state.viaVoice = true;  // a heard task: the narrator says "On it."
+    $("task-form").requestSubmit();
     return;
   }
   log(`🎤 “${h.text || ""}” — ${h.detail}`, h.action === "refused" || h.action === "error" ? "err" : "");
   if (voice.mode !== "never") speak(h.spoken || h.detail);
-}
-
-// ---- show what was heard before it runs, so a misheard task can be cancelled ----------------
-
-function startCountdown() {
-  cancelCountdown();
-  let left = RUN_DELAY_S;
-  const bar = $("voicebar");
-  const tick = () => { $("voicebar-text").textContent = `Heard you. Running in ${left}s…`; };
-  tick();
-  bar.hidden = false;
-  voice.countdown = setInterval(() => {
-    left -= 1;
-    if (left <= 0) { runVoiceTask(); } else { tick(); }
-  }, 1000);
-}
-
-function cancelCountdown() {
-  clearInterval(voice.countdown);
-  voice.countdown = null;
-  $("voicebar").hidden = true;
-}
-
-function runVoiceTask() {
-  cancelCountdown();
-  state.viaVoice = true;  // a heard task: the narrator says "On it."
-  $("task-form").requestSubmit();
 }
 
 function setupMic(s) {
@@ -750,7 +723,6 @@ $("pair-form").onsubmit = (e) => {
 $("task-form").onsubmit = async (e) => {
   e.preventDefault();
   const task = $("task").value.trim();
-  cancelCountdown();
   if (!task) return;
   unlockSpeech();  // iOS: the answer can only be spoken if speech was unlocked by a tap
   $("run").disabled = true;
@@ -768,10 +740,7 @@ $("task-form").onsubmit = async (e) => {
     if (voice.mode !== "never") speak(`Not started. ${r.data.error || ""}`);
   }
 };
-// Editing a heard task cancels its countdown.
-$("task").addEventListener("input", () => { cancelCountdown(); state.viaVoice = false; });
-$("voice-cancel").onclick = () => { cancelCountdown(); $("task").focus(); };
-$("voice-now").onclick = runVoiceTask;
+$("task").addEventListener("input", () => { state.viaVoice = false; });
 $("mute").onclick = () => { unlockSpeech(); setMute(!voice.muted); };
 setMute(voice.muted);
 if (window.speechSynthesis) speechSynthesis.getVoices();  // voices load lazily in some browsers

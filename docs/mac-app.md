@@ -254,8 +254,9 @@ route instead of failing.
 - **Talk:** hold **⌥Space** (or the 🎤 button next to the task box) and speak; let go to send. A quick
   tap still opens and closes the popover. Listening starts 0.3 s after you press, so press, then speak.
   The mic is only open while you hold it.
-- **Tasks:** what you said appears in the task box with "Running in 3 s". **Cancel**, Esc, closing the
-  popover, or editing the text keeps it from running. **Run now** skips the wait.
+- **Tasks:** what you said runs as soon as it's transcribed (with Apple's recognizer, the words appear in
+  the task box as you speak). Misheard? Say **"stop"** or press **Stop**; risky steps still wait for a click.
+  If a task is already running, what you said waits in the task box for you to press **Run**.
 - **During a task:** the popover stays shut, so the agent keeps working on the app in front. Hold the
   shortcut and say **"stop"** ("ruko", "bas") to stop it, or **"yes" / "no"** ("haan", "nahi") to answer
   a safe approval. The floating strip shows that it's listening.
@@ -269,7 +270,7 @@ route instead of failing.
 
   | | What it says |
   |---|---|
-  | **Normal** (default) | "Sure." / "On it." / "Okay." for a spoken task (typed: a chime; nothing for a shortcut rule or a recipe, which ends in about a second); a milestone in goal terms at most every 10 s, none in the first 6 s ("Getting your inbox", "Found 3 unread"); findings as they're found ("First one's from Amagi, about a postal ballot"); once, when a step runs over 6 s, "Still getting your inbox…" (or "Still on it."); at 30 s, once, "This one's taking a bit; I'll tell you when it's done" |
+  | **Normal** (default) | "Sure." / "On it." / "Okay." for a spoken task (typed: a chime; nothing for a shortcut rule or a recipe, which ends in about a second); a milestone in goal terms at most every 10 s, none in the first 6 s ("Getting your inbox", "Found 3 unread"); findings as they're found ("First one's from Amagi, about a postal ballot") (no filler while a step is slow) |
   | **Chatty** | the same, with a milestone about every 6 s |
   | **Quiet** | approvals, errors and the result only |
 

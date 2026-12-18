@@ -431,9 +431,6 @@ struct VoiceTab: View {
                     Text("The phone always uses OpenAI: Apple's recognizer only hears this Mac's microphone.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Stepper(value: $settings.voiceRunDelay, in: 1...6, step: 1) {
-                    Text("Show what I said for \(Int(settings.voiceRunDelay)) s before running it")
-                }
             } header: { Text("Talking") }
 
             Section {
@@ -488,7 +485,7 @@ struct VoiceTab: View {
                 }
                 .onChange(of: settings.followups) { f in engine.narrator(["followups": f]) }
                 Text("Normal: “On it” for spoken tasks, a milestone at most every 10 s (“Opening Gmail”, “Found 3 "
-                     + "unread”), what it finds as it goes, and one “this one's taking a bit” after 30 s. Chatty: a "
+                     + "unread”), and what it finds as it goes. Chatty: a "
                      + "milestone about every 6 s. Quiet: only approvals, errors and the result. It stays silent "
                      + "while you talk or another app is using the mic (a Meet or Zoom call); the pill and the "
                      + "popover still show every line. Same setting on the phone page.")

@@ -198,7 +198,6 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     @Published private(set) var phase: Phase = .idle
     @Published var draft = ""                 // the task field
     @Published var dryRun = false
-    @Published private(set) var countdownEnds: Date?
     @Published private(set) var feedback: String?   // what happened to the last utterance, briefly
     @Published private(set) var speaking = false
 
@@ -212,8 +211,6 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     private let recorder = Recorder()
     private var apple: AppleTranscriber?
     private let synth = AVSpeechSynthesizer()
-    private var heardDraft: String?
-    private var countdownTimer: Timer?
     private var feedbackClear: DispatchWorkItem?
     private var nextID = 0
     private var files: [String: URL] = [:]
@@ -265,7 +262,6 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
             return
         }
         stopSpeaking()  // don't record our own voice
-        cancelCountdown()
         // Without these keys in Info.plist macOS kills the app on first mic use (e.g. a `swift build` binary).
         guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
             show("Voice needs the built app (scripts/build_app.sh): this copy has no microphone permission text.")
@@ -303,8 +299,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
             }
             a.onPartial = { [weak self] text in
                 guard let self, self.phase != .idle, !self.engine.running else { return }
-                self.draft = text
-                self.heardDraft = text
+                self.draft = text  // the words appear as you speak
             }
             apple = a
             recorder.onBuffer = { [weak a] buf in a?.append(buf) }
@@ -414,9 +409,14 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         let text = ev["text"] as? String ?? ""
         let detail = ev["detail"] as? String ?? ""
         if action == "task" {
-            draft = text
-            heardDraft = text
-            startCountdown()
+            // Run what was heard straight away. A misheard risky step still stops for a click.
+            if engine.running {
+                draft = text
+                show("A task is running. Press Run when it's done.")
+            } else {
+                draft = ""
+                runTask?(text, dryRun, "voice")
+            }
             return
         }
         show(text.isEmpty ? detail : "“\(text)”: \(detail)")
@@ -431,40 +431,12 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         files.removeAll()
     }
 
-    // MARK: the countdown before a heard task runs
-
-    private func startCountdown() {
-        cancelCountdown()
-        let delay = max(1, settings.voiceRunDelay)
-        countdownEnds = Date().addingTimeInterval(delay)
-        countdownTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in self?.runNow() }
-    }
-
-    func cancelCountdown() {
-        countdownTimer?.invalidate()
-        countdownTimer = nil
-        countdownEnds = nil
-    }
-
-    /// The person typed in the field: it's their task now, don't run it on a timer.
-    func draftEdited() {
-        if countdownEnds != nil && draft != heardDraft { cancelCountdown() }
-    }
-
-    func runNow() {
-        cancelCountdown()
-        submit()
-    }
-
-    /// The Run button, Return, and the end of a countdown all come here.
+    /// The Run button and Return come here.
     func submit() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !engine.running else { return }
-        let spoken = heardDraft?.trimmingCharacters(in: .whitespacesAndNewlines) == t
-        cancelCountdown()
         draft = ""
-        heardDraft = nil
-        runTask?(t, dryRun, spoken ? "voice" : "typed")
+        runTask?(t, dryRun, "typed")
     }
 
     // MARK: speaking
