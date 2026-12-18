@@ -309,3 +309,4 @@ button:active,.button:active,.get:active,.vd-options label:active,.gallery-selec
 .header-icon.github svg {fill:currentColor;stroke:none}
 .get {background:#1b322c;border-color:#1b322c;color:white;font-weight:580}
 .get:hover,.button:hover {text-decoration:none}
+.install li p strong {font-size:inherit;font-weight:620;letter-spacing:normal;display:inline}
