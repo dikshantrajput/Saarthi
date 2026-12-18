@@ -15,9 +15,8 @@ click unless they named it (voice.mentions_mechanics).
   stay in the on-screen step list. A milestone that names an app or site the person didn't is
   shown, not said
 - findings: what the person asked for, delivered early (tell_user, kind "finding")
-- "Still <the last milestone>…" ("Still getting your inbox…") when a step runs over
-  SLOW_STEP_SECS, once per task; "Still on it." when there was no milestone
-- one "this one's taking a bit" line at LONG_TASK_SECS, once per task
+- no filler while waiting ("Still on it.", "This one's taking a bit"): a slow step says nothing;
+  the step list shows it is working, and the next real line is a milestone, a finding or the result
 - approval questions, and the final line, which skips findings already said aloud
   ("That's all three; the full text is on screen.")
 - sometimes one follow-up after the final line (pick_followup): the obvious next step as an
@@ -32,10 +31,10 @@ talking, or while another app uses the microphone (the Mac app reports both); a 
 Esc drops whatever was waiting. Quiet: approvals, errors and the final result only.
 
 Events on the bus:
-  {"type": "tell", "kind": "milestone" | "finding" | "slow" | "long", "text"}
+  {"type": "tell", "kind": "milestone" | "finding", "text"}
         a line to show (pill, timeline, result card). Always published, even when nothing is said.
-        The planner's come from the IO (RemoteIO.tell); slow and long ones from here.
-  {"type": "say", "kind": "ack" | "milestone" | "finding" | "slow" | "long" | "approval" | "final" | "followup",
+        They come from the planner, through the IO (RemoteIO.tell).
+  {"type": "say", "kind": "ack" | "milestone" | "finding" | "approval" | "final" | "followup",
    "text", "via", "important", "offer" (followup only: it asks a yes/no question)}
         a line to say aloud. "via" is where the task came from, so the device the person used
         speaks it; in a live call the voice model says it (live.note_for). ack's text is empty for
@@ -62,35 +61,19 @@ DEFAULT_LEVEL = "normal"
 GAP = {"chatty": 6.0, "normal": 10.0}       # seconds between milestones
 GRACE = {"chatty": 4.0, "normal": 6.0}      # no milestones before this: short tasks stay quiet
 FINDING_GAP = 3.0       # findings are the point: they only wait for the line before to finish
-SLOW_STEP_SECS = 6.0
-LONG_TASK_SECS = 30.0
-LONG_GIVE_UP_SECS = 45.0  # the long line couldn't be said by then (another line kept it waiting): skip it
 STALE_SECS = 12.0       # a milestone not said by then is out of date
 TALKING_MAX_SECS = 30.0  # a front end that said "talking" and went quiet: don't stay silent for ever
 LONG_RESULT_SECS = 10.0  # a plain result is worth saying after a task this long (the person looked away)
 VOICE_VIAS = {"voice", "phone-voice"}
 ACK_LINES = ("Sure.", "On it.", "Okay.")
 ACK_LINE = ACK_LINES[1]
-LONG_LINE = "This one's taking a bit; I'll tell you when it's done."
-STILL_LINE = "Still on it."
-_RANK = {"slow": 1, "milestone": 2, "finding": 3}  # which waiting line wins
+_RANK = {"milestone": 2, "finding": 3}  # which waiting line wins
 FOLLOWUP_MODES = ("on", "offers", "off")   # off: never; offers: only offers of a next step, no facts
 DEFAULT_FOLLOWUPS = "on"
 BUSY_SECS = 5.0          # another task asked this soon: the person is busy, no follow-up
 OFFER_SECS = 30.0        # how long a spoken "yes" still accepts an offer
 WHATS_NEXT = "What's next?"  # the follow-up when they said they had a few things and one is done
 _NUMBERS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
-
-
-def slow_line(goal: str | None) -> str:
-    """The line for a slow step, about the goal: the last milestone, "Getting your inbox" ->
-    "Still getting your inbox…". Without one, "Still on it."."""
-    from saarthi.intents import progressive
-    g = progressive(" ".join((goal or "").split()).rstrip(".!…"))
-    first = g.split(" ", 1)[0]
-    if not first.lower().endswith("ing") or len(g) > 60:
-        return STILL_LINE
-    return "Still " + g[0].lower() + g[1:] + "…"
 
 
 def via_place(via: str) -> str:
@@ -328,8 +311,8 @@ class Narrator:
     def _start(self, ev: dict, now: float) -> None:
         via = ev.get("via") or "typed"
         self.t = {"start": now, "via": via, "last": None, "pending": None, "findings": [], "said_findings": [],
-                  "steps": {}, "long": False, "long_shown": False, "task": ev.get("task") or "",
-                  "places": set(), "goal": "", "slow_said": False}
+                  "steps": {}, "task": ev.get("task") or "",
+                  "places": set(), "goal": ""}
         # A task that ends in about a second (a rule, a recipe): the result line is the answer.
         if not self.hushed(now) and not ev.get("quick"):
             text = self._ack() if via in VOICE_VIAS and self.level != "quiet" else ""
@@ -346,8 +329,7 @@ class Narrator:
             return
         if n in steps:
             return
-        # a step that is slow by nature (the whole screen route) never gets a slow line
-        steps[n] = {"at": now, "app": ev.get("app"), "slow": bool(ev.get("long_step"))}
+        steps[n] = {"at": now, "app": ev.get("app")}
         if ev.get("app"):
             self.t["places"].add(ev["app"])
         # The step itself ("Opening … in Google Chrome") is never said: it's how, not what.
@@ -385,8 +367,6 @@ class Narrator:
         since = float("inf") if last is None else now - last
         if p["kind"] == "finding":
             ready = since >= FINDING_GAP
-        elif p["kind"] == "slow":
-            ready = since >= GAP.get(self._timing(), 0)
         else:
             if now - p["at"] > STALE_SECS:
                 self.t["pending"] = None
@@ -410,32 +390,7 @@ class Narrator:
             if self.t is None:
                 return
             now = self.clock() if now is None else now
-            t = self.t
-            for s in t["steps"].values():
-                if not s["slow"] and now - s["at"] >= SLOW_STEP_SECS:
-                    s["slow"] = True
-                    if t["slow_said"]:
-                        continue  # once per task: the second time it's news to nobody
-                    t["slow_said"] = True
-                    line = slow_line(t["goal"])
-                    self.bus.publish("tell", kind="slow", text=line)
-                    self._offer("slow", line, now)
-            self._flush(now)  # a waiting finding goes before the long-task line
-            elapsed = now - t["start"]
-            if not t["long_shown"] and elapsed >= LONG_TASK_SECS:
-                t["long_shown"] = True
-                self.bus.publish("tell", kind="long", text=LONG_LINE)
-            if not t["long"] and elapsed >= LONG_TASK_SECS:
-                if self.level == "quiet" or elapsed >= LONG_GIVE_UP_SECS or self.hushed(now):
-                    t["long"] = True  # held back is out of date: never said later
-                elif t["pending"] is not None and t["pending"]["kind"] == "finding":
-                    pass  # after the finding
-                elif not self.hushed(now) and (t["last"] is None or now - t["last"] >= FINDING_GAP):
-                    t["long"] = True
-                    if t["pending"] is not None and t["pending"]["kind"] != "finding":
-                        t["pending"] = None
-                    self._say("long", LONG_LINE, now)
-            self._flush(now)
+            self._flush(now)  # a waiting milestone or finding whose turn has come
 
     def _loop(self) -> None:
         while True:

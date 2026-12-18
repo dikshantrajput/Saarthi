@@ -87,7 +87,6 @@ class Throttle(Base):
             (0, "ack", "On it."),          # the step "Opening your unread emails in Gmail" is shown, never said
             (16, "milestone", "Found 3 unread."),
             (28, "finding", "First one's from Amagi, about a postal ballot."),
-            (31, "long", narrator.LONG_LINE),  # 3 s after the finding
             (40, "finding", "Second is your HDFC card statement."),
             (52, "finding", "Third, Priya asks if dinner at 8 works."),
             (70, "final", "That's all three; the full text is on screen."),
@@ -155,29 +154,16 @@ class Throttle(Base):
         self.at(38)
         self.assertEqual(self.said("milestone"), [(37, "milestone", "Opening Gmail.")])
 
-    def test_the_long_task_line_comes_once(self):
-        self.start()
-        for s in range(0, 90):
-            self.at(s)
-        self.assertEqual(self.said("long"), [(30, "long", narrator.LONG_LINE)])
-        self.assertEqual([e["text"] for e in self.bus.since(0, 0) if e["type"] == "tell"], [narrator.LONG_LINE])
-
-    def test_a_slow_step_is_said_once_in_goal_terms(self):
-        self.start()
+    def test_waiting_says_nothing(self):
+        # No "Still on it." or "This one's taking a bit": a slow step and a long task stay quiet,
+        # and the step list on screen shows it is working.
+        self.start(via="voice")
         self.pub(1, "step", n=1, text="Opening Gmail", state="run", app="Gmail")
-        for s in range(1, 20):
+        self.pub(2, "step", n=2, text="Working on the screen", state="run", long_step=True)
+        for s in range(1, 90):
             self.at(s)
-        self.assertEqual(self.said("slow"), [(7, "slow", "Still on it.")])   # no milestone yet: no goal to name
-        self.pub(20, "tell", kind="milestone", text="Getting your inbox")
-        self.pub(21, "step", n=2, text="Opening the next email", state="run", app="Gmail")
-        self.pub(22, "step", n=3, text="Working on the screen", state="run", long_step=True)
-        for s in range(22, 45):
-            self.at(s)
-        self.assertEqual(len(self.said("slow")), 1)   # once per task; never for the screen route's step
-        self.assertEqual(narrator.slow_line("Getting your inbox"), "Still getting your inbox…")
-        self.assertEqual(narrator.slow_line("Get your inbox"), "Still getting your inbox…")
-        self.assertEqual(narrator.slow_line("Found 3 unread"), "Still on it.")
-        self.assertEqual(narrator.slow_line(None), "Still on it.")
+        self.assertEqual([k for _, k, _ in self.said()], ["ack"])
+        self.assertEqual([e for e in self.bus.since(0, 0) if e["type"] == "tell"], [])
 
 class ShortTasks(Base):
     def test_a_rule_task_gets_the_chime_and_the_result_only(self):
@@ -221,7 +207,7 @@ class Quiet(Base):
         self.assertEqual(says, [("ack", ""), ("approval", "Send the reply? Say yes or no."),
                                 ("final", "That didn't work.")])
         shown = [e["kind"] for e in self.bus.since(0, 0) if e["type"] == "tell"]
-        self.assertEqual(sorted(set(shown)), ["finding", "long", "milestone", "slow"])  # visuals still update
+        self.assertEqual(sorted(set(shown)), ["finding", "milestone"])  # visuals still update
 
 
 class Silence(Base):

@@ -165,12 +165,12 @@ def main(which: list[str]) -> None:
         evs = run(b, "read my first 3 unread emails and tell me", "voice", emails)
         shown = [e["text"] for e in evs if e["type"] == "tell"] + [e["text"] for e in evs if e["type"] == "step"
                                                                    and e.get("phase")]
-        said = [e["text"] for e in evs if e["type"] == "say" and e["kind"] in ("milestone", "finding", "slow", "long")]
+        said = [e["text"] for e in evs if e["type"] == "say" and e["kind"] in ("milestone", "finding")]
         missing = [s for s in said if s.rstrip(".") not in {x.rstrip(".") for x in shown}]
         print(f"\n== G. voice off: every spoken line is also shown: {'yes' if not missing else missing}"
               f" ({len(shown)} shown, {len(said)} spoken)")
     b.close()
-    print(f"\n(gap {narrator.GAP}, grace {narrator.GRACE}, long line at {narrator.LONG_TASK_SECS:g} s)")
+    print(f"\n(gap {narrator.GAP}, grace {narrator.GRACE})")
 
 
 if __name__ == "__main__":
