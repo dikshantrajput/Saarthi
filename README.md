@@ -65,7 +65,7 @@ Set a monthly spending limit in OpenAI's billing settings before leaving it runn
 ## Privacy
 
 There's no Saarthi server, account or analytics. Your task, and what's in the window it's working on, go
-to the AI model you chose. A screenshot goes only when it has to look. Password fields are never read.
+to the AI model you chose. A screenshot goes only when it has to look ([why](#screenshots-only-when-needed)), never on every step. Password fields are never read.
 The phone remote only works over your own private Tailscale network
 ([how it's secured](docs/remote.md#security)). To report a security problem, see [SECURITY.md](SECURITY.md).
 
@@ -90,6 +90,31 @@ image. Then it uses `click_at` on a point of that image and goes back to accessi
 gets at most 3 looks, and they count as screenshots in the receipt. Handing the whole task to the
 screen route (`use_screen`) is the last resort: after 3 looks, or for tasks that are visual by
 nature (drawing, games).
+
+### Screenshots only when needed
+
+Saarthi doesn't record your screen, and it doesn't take a screenshot at every step. It reads apps
+through macOS accessibility (button names, field labels, the text in the window) and runs commands
+directly. It takes a screenshot only when that can't see what it needs, such as a canvas or an odd
+custom widget: at most 3 single looks per task, then the screen route as a last resort. (If you pick
+the Screen control mode, it uses screenshots throughout, by your choice.) The receipt for each task
+shows how many screenshots it took.
+
+**Why accessibility is cheaper than screenshots.** A list of a window's controls is text, often
+smaller than an image of the same window, but the bigger saving is fewer model calls. Each control
+has an exact id, so the planner can do several actions in one reply (fill, press, done) and doesn't
+misclick. Driving by screenshots needs a fresh image and a model call for nearly every click. From
+our own run logs (29 planner tasks, 4 screen-route tasks; median per task):
+
+| | Accessibility + commands (planner) | Screenshots (screen route) |
+|---|---|---|
+| Model calls | 4 | 26.5 |
+| Input tokens per call | about 4,300 | about 7,200 |
+| Input tokens per task | about 18,500 | about 190,000 |
+| Time | 20 s | 159 s |
+
+So a task done through accessibility used about a tenth of the tokens and an eighth of the time. The
+screen-route sample is small and those were harder, visual tasks, so treat it as a rough guide.
 
 ## Run from source (command line)
 
@@ -141,7 +166,12 @@ Run `saarthi --help` for every option.
 How a task is done, set in the Mac app (Settings → General → How Saarthi works), per phone, or with `--mode`:
 - **Fast** (default): works in the background, then shows the result where the work was done (the new event
   opens in Calendar.app: "Added — 12:00 today."). Some apps ask once for permission to be controlled.
-- **Show me**: does it in the app in front of you, the overlay cursor moving to each button first.
+  When it presses a button in the app you have in front, the pointer glides onto it first, so you
+  can see what it's doing. That's just the mouse: no extra model calls or tokens
+  (`SAARTHI_POINTER=0` turns it off).
+- **Show me**: brings each app to the front and does everything through its visible buttons and
+  fields, with the pointer on each one first. Slower, and it costs more: it avoids background
+  scripts, so tasks take more steps.
 - **Screen control**: screenshots and the real mouse. No app permissions, works in any app, slower and
   costs more. Recommended on the phone: every step shows up there with the click marked.
 
