@@ -1,0 +1,47 @@
+name: Bug report
+description: Something didn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security problems:** please use [private reporting](https://github.com/dikshantrajput/Saarthi/security/advisories/new) instead.
+        Before posting logs, remove anything private: email text, file names, API keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you asked Saarthi to do, what it did, and what you expected.
+      placeholder: 'I said "reply to Priya that Friday works", it opened Mail but typed into the search box.'
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you run it?
+      options:
+        - Menu-bar app
+        - Command line (saarthi)
+        - Phone remote
+        - Live voice
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Fast, Show me, Screen control, "Not sure"]
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Saarthi version (Settings → Engine → Version, or `pip show saarthi`) and macOS version.
+      placeholder: Saarthi 0.2.0, macOS 15.3
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Receipt or log
+      description: The result card's receipt, or the end of the engine log (Settings → Engine → Open log). Remove private details first.
+      render: text

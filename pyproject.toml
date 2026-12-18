@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,9 +8,21 @@ dynamic = ["version"]
 description = "A macOS agent that tries rules, saved recipes, CLI/AppleScript/accessibility, and only then screenshots."
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "Dikshant Rajput" }]
+keywords = ["macos", "agent", "automation", "voice", "accessibility", "computer-use"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Desktop Environment",
+    "Topic :: Utilities",
 ]
 dependencies = [
     "openai",
@@ -22,6 +34,12 @@ dependencies = [
     "pyobjc-framework-Cocoa",
     "pyobjc-framework-EventKit",  # the calendar tool (saarthi/calendar_kit.py)
 ]
+
+[project.urls]
+Homepage = "https://github.com/dikshantrajput/Saarthi"
+Documentation = "https://github.com/dikshantrajput/Saarthi#readme"
+Issues = "https://github.com/dikshantrajput/Saarthi/issues"
+Changelog = "https://github.com/dikshantrajput/Saarthi/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 claude = ["anthropic"]

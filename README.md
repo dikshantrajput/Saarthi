@@ -1,7 +1,73 @@
 # Saarthi
 
-A macOS agent that does what you ask in plain words, using the cheapest reliable route first.
-Screenshots and mouse clicks are the last resort, not the default.
+**Tell your Mac what to do, in plain words, typed or spoken.** Saarthi works through your apps, from
+the first click to the final answer, and asks before anything risky. You can also run it from your phone.
+
+[![CI](https://github.com/dikshantrajput/Saarthi/actions/workflows/ci.yml/badge.svg)](https://github.com/dikshantrajput/Saarthi/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![macOS 13+ · Apple Silicon](https://img.shields.io/badge/macOS-13%2B%20·%20Apple%20Silicon-lightgrey)
+
+![Saarthi's menu-bar popover: "Draft an email to Priya and attach the final report", with the steps it took and the finished draft waiting in the mail app](site/assets/voice-demo/draft-poster.webp)
+
+**[Download for Mac](https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg)** ·
+[Get started](#get-started) · [Mac app guide](docs/mac-app.md) · [Phone remote](docs/remote.md) ·
+[Troubleshooting](docs/troubleshooting.md)
+
+## What it does
+
+- **Press ⌥ Space and ask.** "Add a design review tomorrow at noon." "Reply to Priya that Friday works."
+  "Volume to forty." Hold the keys to speak instead: English, Hindi and Hinglish.
+- **It answers, not just clicks.** "Read my three unread emails" ends with a short summary of them.
+- **Cheapest route first.** Fixed commands and tasks you've done before run instantly with no AI. Screenshots
+  are the last resort, so most tasks are fast and cost a fraction of a cent.
+- **You stay in charge.** Sending, deleting, buying, `rm` and `sudo` always wait for your click or tap. A
+  spoken "yes" doesn't count. Press Stop, or say "stop", at any time.
+- **From your phone.** Pair a phone over Tailscale to give your Mac tasks, watch its screen and approve
+  steps from anywhere.
+- **Live voice.** Have a conversation: interrupt, ask follow-ups, change your mind mid-task.
+
+## Get started
+
+**You need:** a Mac with Apple Silicon (M1 or later) on macOS 13 or later, and an
+[OpenAI API key](https://platform.openai.com/api-keys). Saarthi is free; you pay OpenAI for what you use
+(see [What it costs](#what-it-costs)).
+
+1. **Download** [Saarthi.dmg](https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg),
+   open it, and drag **Saarthi** to **Applications**.
+2. **Open it.** The app isn't notarized by Apple yet, so the first time macOS blocks it. Click **Done**, then
+   go to **System Settings → Privacy & Security** and click **Open Anyway**.
+   ([Step-by-step](docs/mac-app.md#for-testers-opening-an-unsigned-download))
+3. **Set up.** A window lists the permissions. Turn on **Accessibility** (needed for every task), and
+   **Screen Recording** and **Microphone** if you want screen control and voice. Each line turns green as
+   you go.
+4. **Add your OpenAI key** when it asks. It's kept in your Mac's Keychain.
+5. **Try it.** Press **⌥ Space** and type `volume 30`, then `what's on my calendar today`.
+
+Optional: [pair your phone](docs/remote.md). Prefer the terminal? See
+[Run from source](#run-from-source-command-line).
+
+## What it costs
+
+- **Saarthi:** free and open source.
+- **Fixed commands and saved tasks** ("volume 30", "open Safari", a task you confirmed before): no AI,
+  nothing to pay.
+- **Voice commands:** about $0.0002 for a 3-second command. Apple's on-device recognizer is free.
+- **Live voice:** about 2–4 cents a minute, with a daily limit (30 minutes by default).
+- **Other tasks** use the planner model; `saarthi-report` shows what yours cost, per route and model.
+
+Set a monthly spending limit in OpenAI's billing settings before leaving it running.
+
+## Privacy
+
+There's no Saarthi server, account or analytics. Your task, and what's in the window it's working on, go
+to the AI model you chose. A screenshot goes only when it has to look. Password fields are never read.
+The phone remote only works over your own private Tailscale network
+([how it's secured](docs/remote.md#security)). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## How it works
+
+Saarthi tries the cheapest reliable route first. Each route hands over to the next only when it can't do
+the job.
 
 | Route | What it uses | AI? | Typical time |
 |---|---|---|---|
@@ -9,8 +75,6 @@ Screenshots and mouse clicks are the last resort, not the default.
 | 2. recipes | replays a run you confirmed worked | no | about a second |
 | 3. planner | shell, AppleScript, Shortcuts, deep links, menu bar, accessibility tree; at most 3 single looks at the screen | yes, screenshots only when stuck | 5–30 s |
 | 4. screen | screenshots plus mouse and keyboard (OpenAI or Claude computer use) | yes | 30 s or more |
-
-Each route hands over to the next only when it can't do the job.
 
 Inside the planner, accessibility comes first. In browsers and Electron apps `get_ui` lists the
 page, not the browser around it, and its first line is the focused element
@@ -22,20 +86,20 @@ gets at most 3 looks, and they count as screenshots in the receipt. Handing the 
 screen route (`use_screen`) is the last resort: after 3 looks, or for tasks that are visual by
 nature (drawing, games).
 
-## Install
+## Run from source (command line)
 
-Requires macOS and Python 3.10+.
+The engine is a Python package with a `saarthi` command. Requires macOS and Python 3.10+.
 
 ```bash
+git clone https://github.com/dikshantrajput/Saarthi.git && cd Saarthi
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .            # extras: [remote] QR code for pairing, [claude] Claude screen route, [dev] ruff
+cp .env.example .env        # then add your OPENAI_API_KEY
 ```
 
 Open a new terminal later? Run `source .venv/bin/activate` in the project folder first, or call
-`.venv/bin/saarthi` directly.
-
-Then put your settings in a `.env` file in the project folder (see [Configuration](#configuration)).
+`.venv/bin/saarthi` directly. All settings are in [Configuration](#configuration).
 
 Give the app you run it from (Terminal, iTerm, VS Code) these permissions in
 **System Settings → Privacy & Security**, then restart that app:
@@ -43,7 +107,9 @@ Give the app you run it from (Terminal, iTerm, VS Code) these permissions in
 - **Accessibility**: to read UI elements and send clicks and keys. Without it, input is silently ignored.
 - **Screen Recording**: only needed for the screen route.
 
-## Use
+## Using Saarthi
+
+From the command line:
 
 ```bash
 saarthi "open safari"                                   # rule, no AI
@@ -80,7 +146,7 @@ you mean Apple or Google Calendar and remembers the answer. Details: [docs/mac-a
 
 ### Menu-bar app
 
-`scripts/build_app.sh` builds **Saarthi** (`dist/Saarthi.app` and `dist/Saarthi.dmg`), a menu-bar app on this engine with
+Most people should [download the app](#get-started). To build it yourself, `scripts/build_app.sh` builds **Saarthi** (`dist/Saarthi.app` and `dist/Saarthi.dmg`), a menu-bar app on this engine with
 - a hotkey (⌥Space)
 - a result card: the answer, Copy and Speak, errors with one fix, and a receipt (route, time, model calls)
 - the steps in plain words ("Reading the first email"), with the raw log under Details
@@ -228,9 +294,9 @@ test checklist, security, and troubleshooting.
 
 ### Configuration
 
-saarthi reads a `.env` file from the current folder or a parent folder. Variables already set in
-your shell override it, and command-line flags override both. `.env` is git-ignored. Commit a copy
-with the values blanked as `.env.example`.
+saarthi reads a `.env` file from the current folder or a parent folder (start from `.env.example`).
+Variables already set in your shell override it, and command-line flags override both. `.env` is
+git-ignored, so your key stays out of the repo. The Mac app keeps its settings and key in the app instead.
 
 ```bash
 # .env
@@ -383,3 +449,15 @@ pip install -e ".[dev]"
 python -m unittest discover -s tests -v
 ruff check saarthi tests
 ```
+
+## Contributing
+
+Bug reports, fixes and new rules or tools are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and please
+follow the [Code of Conduct](CODE_OF_CONDUCT.md). Found a security problem? Report it privately, as
+described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Dikshant Rajput. Saarthi uses open-source packages under their own licences:
+see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Saarthi isn't affiliated with Apple, OpenAI,
+Anthropic or Tailscale.

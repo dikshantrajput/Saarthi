@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a task Saarthi should handle, or a better way to do something.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What do you want to ask Saarthi to do?
+      description: Describe it as you'd say it, and why it matters to you.
+      placeholder: '"Move today''s screenshots into a folder called Receipts."'
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today?
+      description: Does it fail, take too long, cost too much, or ask too many questions?
+  - type: textarea
+    id: idea
+    attributes:
+      label: Ideas on how it could work
+      description: Optional. For example a fixed rule, an AppleScript, or a menu command it could use.

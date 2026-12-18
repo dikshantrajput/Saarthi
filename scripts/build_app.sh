@@ -182,6 +182,11 @@ rm -rf "$PYLIB/test" "$PYLIB/idlelib" "$PYLIB/turtledemo" "$PYLIB/ensurepip" \
        "$RES"/python/lib/tcl* "$RES"/python/lib/tk* "$RES"/python/lib/itcl* "$RES"/python/lib/thread* \
        "$RES/python/share" "$RES/python/include"
 "$PY" -I -m pip uninstall -y --quiet pip >/dev/null 2>&1 || true
+# PyAutoGUI pulls in MouseInfo (GPLv3+). Saarthi never uses it and PyAutoGUI runs without it,
+# so leave it out: the app ships only permissively licensed code (THIRD_PARTY_NOTICES.md).
+rm -rf "$PYLIB"/site-packages/mouseinfo "$PYLIB"/site-packages/mouseinfo-*.dist-info "$PYLIB"/site-packages/MouseInfo-*.dist-info
+# The licences travel with the app.
+cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$RES/"
 # Console scripts carry this build machine's absolute path in their #! line; the app doesn't use them.
 find "$RES/python/bin" ! -type d ! -name 'python3*' ! -name python -delete
 find "$RES/python/bin" -name 'python3*-config' -delete
@@ -191,7 +196,7 @@ find "$RES/python" -name __pycache__ -type d -prune -exec rm -rf {} +
 "$PY" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$RES/python/lib" >/dev/null 2>&1
 
 step "Checking the bundled engine imports"
-"$PY" -I -B -c 'import saarthi.bridge, saarthi.pipeline, saarthi.overlay_client, saarthi.remote.server, openai, mss, pyautogui, AppKit, Quartz, ApplicationServices; print("imports ok")'
+"$PY" -I -B -c 'import saarthi.bridge, saarthi.pipeline, saarthi.overlay_client, saarthi.remote.server, openai, mss, pyautogui, AppKit, Quartz, ApplicationServices; import importlib.util as u; assert u.find_spec("mouseinfo") is None, "GPL MouseInfo still bundled"; print("imports ok")'
 
 # ---------------------------------------------------------------------------- 3. sign
 step "Signing ($SIGN_KIND)"
