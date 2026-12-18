@@ -171,8 +171,8 @@ route instead of failing.
 
 | Mode | What it does | Why pick it |
 |---|---|---|
-| **Fast** (default) | Works in the background (EventKit, AppleScript, Accessibility), then opens the result where it did the work: the event in Calendar.app, the note in Notes. | Fastest and cheapest. Some apps ask once for permission. |
-| **Show me** | Does it in the app in front of you; the overlay cursor moves to each button before clicking. | To follow along or learn the steps. |
+| **Fast** (default) | Works in the background (EventKit, AppleScript, Accessibility), then opens the result where it did the work: the event in Calendar.app, the note in Notes. In the app you have in front, the pointer glides onto each button before it presses it (no extra tokens; `SAARTHI_POINTER=0` turns it off). | Fastest and cheapest. Some apps ask once for permission. |
+| **Show me** | Brings each app to the front and does every step through its visible buttons and fields, the pointer on each one first. | To follow along or learn the steps. Slower and costs more: more steps, no background scripts. |
 | **Screen control** | Every step through screenshots and the real mouse. | No app permissions, works in any app; slower (about 5–10 s a step) and costs more. |
 
 - A phrase in the task overrides the setting for that task: "use the screen", "show me how", "do it

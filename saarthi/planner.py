@@ -14,6 +14,7 @@ Speed and token habits (several borrowed from Freefall):
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 
@@ -219,6 +220,25 @@ def _point_at(ax, i: int) -> None:
         time.sleep(0.25)
 
 
+def _glide_to(ax, i: int) -> None:
+    """Fast mode: glide the pointer onto the element it is about to press or fill, so you can see
+    what it does. Only when that element's app is already in front (it never brings an app forward
+    or points into a hidden window). No model call, no tokens: just the mouse. Off with
+    SAARTHI_POINTER=0."""
+    if not fx.ENABLED or os.environ.get("SAARTHI_POINTER", "1") == "0":
+        return
+    try:
+        app = getattr(ax, "cache_app", "") or ""
+        if app and ax.frontmost() != app:
+            return
+        geo = ax.rect(i)
+    except Exception:
+        return
+    if geo:
+        x, y, w, h = geo
+        fx.glide(x + w / 2, y + h / 2)
+
+
 def _changes_in_background(name: str, a: dict) -> bool:
     """A call that would change something without the person seeing the app do it."""
     if name == "calendar":
@@ -404,6 +424,8 @@ def run_planner(task: str, args, log, io=None, client=None, ax=None, looker=None
             try:
                 if mode == "show" and c.name in ("press", "fill"):
                     _point_at(ax, int(a.get("id", -1)))
+                elif c.name in ("press", "fill") and not getattr(args, "dry_run", False):
+                    _glide_to(ax, int(a.get("id", -1)))
                 if c.name == "look":
                     ok, out, image = _look(looker, ax, a, log, stats)
                 elif c.name == "click_at":

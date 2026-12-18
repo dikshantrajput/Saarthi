@@ -475,13 +475,15 @@ class LookBeforeHandover(unittest.TestCase):
         self.assertIn("handover_before_look", stats["warnings"])
 
     def test_running_out_of_steps_without_a_look_does_not_hand_over(self):
+        from saarthi.cli import build_parser
+        limit = build_parser().parse_args([]).max_steps
         w = World()
-        for i in range(15):
+        for i in range(limit):
             w.reply(call("read_text", i, app=None, max_chars=None))
         s = w.run("check whether anup replied to my three emails and draft a reminder")
         self.assertEqual((s["route"], s["outcome"]), ("planner", "max_steps"))
         self.assertEqual(w.screen_runs, [])
-        budget = [i for i in w.client.requests[12]["input"] if isinstance(i, dict) and i.get("role") == "user"]
+        budget = [i for i in w.client.requests[limit - 3]["input"] if isinstance(i, dict) and i.get("role") == "user"]
         self.assertIn("3 model calls left", budget[-1]["content"])
 
     def test_after_a_look_running_out_still_hands_over(self):
@@ -668,3 +670,33 @@ class CalendarTool(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FastModePointer(unittest.TestCase):
+    """Fast mode glides the pointer onto what it presses, with no model call, only when that
+    element's app is in front."""
+
+    class AX:
+        cache_app = "Mail"
+        front = "Mail"
+        def frontmost(self): return self.front
+        def rect(self, i): return (100, 200, 40, 20)
+
+    def test_glides_onto_the_element_in_the_front_app(self):
+        with mock.patch.object(planner.fx, "glide") as glide, mock.patch.object(planner.fx, "ENABLED", True), \
+                mock.patch.dict("os.environ", {"SAARTHI_POINTER": "1"}):
+            planner._glide_to(self.AX(), 3)
+        glide.assert_called_once_with(120, 210)
+
+    def test_never_points_into_an_app_behind(self):
+        ax = self.AX()
+        ax.front = "Safari"
+        with mock.patch.object(planner.fx, "glide") as glide, mock.patch.object(planner.fx, "ENABLED", True):
+            planner._glide_to(ax, 3)
+        glide.assert_not_called()
+
+    def test_can_be_turned_off(self):
+        with mock.patch.object(planner.fx, "glide") as glide, mock.patch.object(planner.fx, "ENABLED", True), \
+                mock.patch.dict("os.environ", {"SAARTHI_POINTER": "0"}):
+            planner._glide_to(self.AX(), 3)
+        glide.assert_not_called()
