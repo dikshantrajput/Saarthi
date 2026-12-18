@@ -154,8 +154,11 @@ button {cursor:pointer}
 .remote-nav {position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:4px;padding:5px;border:1px solid #505152;background:#222426;box-shadow:0 5px 24px #0008;border-radius:18px;width:min(400px,calc(100% - 28px))}
 .remote-nav button {flex:1;background:transparent;border-radius:12px;color:var(--muted)}
 .remote-nav [aria-current] {background:#fff7ea;color:#171819}
-.preferences footer {display:grid;gap:8px}
-.preferences label {justify-content:space-between;gap:12px}
+.preferences footer {display:flex;flex-direction:column;align-items:stretch;gap:0;margin-top:4px}
+.preferences label {justify-content:space-between;gap:12px;width:100%;padding:8px 0;border-bottom:1px solid var(--line);color:var(--text);font-size:15px}
+.preferences select {flex:0 1 11em;width:11em;min-width:0;max-width:60%;text-overflow:ellipsis}
+.preferences .logout {width:100%;margin-top:16px;background:transparent;border:1px solid #8a4a45;color:#ffb3a8}
+.preferences #version {display:block;text-align:center;margin-top:10px}
 select {min-height:44px}
 .pairing {margin-top:24px;background:linear-gradient(140deg,#312723,#191c1e)}
 .pairing h2 {margin-top:0}
@@ -186,7 +189,7 @@ select {min-height:44px}
 
 /* Handheld surfaces and task states */
 :root {--bg:#13211d;--card:#20302a;--line:#394d42;--accent:#c4dfa8;--text:#f6f7ed;--muted:#b3c3b7;--ok:#a7d0a2}
-body {background:radial-gradient(ellipse at 100% 0,#2c4336,transparent 540px),var(--bg)}
+body {background:radial-gradient(ellipse at 100% 0,#2c4336,transparent 540px),var(--bg);min-height:100dvh}
 .brand small {border:1px solid #526453;border-radius:6px;padding:2px 5px}
 #task-form {background:#f4f5e9;box-shadow:0 6px 22px #0a161e28}
 #task {background:white;border-radius:12px}

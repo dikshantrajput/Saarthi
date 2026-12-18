@@ -76,7 +76,7 @@ function addPrompt(ev) {
     node.querySelector(".label").textContent = ev.label;
     node.querySelector(".voice-hint").textContent = ev.risk
       ? "Risky step: tap Allow or Stop task. Voice can't approve it."
-      : "Or say “yes” or “no” with the mic.";
+      : "Or say “yes” or “no” in Live.";
     node.querySelector(".allow").onclick = () => answer({ approved: true });
     const skip = node.querySelector(".skip");
     const form = node.querySelector(".skip-form");
@@ -689,7 +689,6 @@ function runVoiceTask() {
 }
 
 function setupMic(s) {
-  const mic = $("mic");
   if (!micSupported()) {
     $("mic-note").hidden = false;
     $("mic-note").textContent = window.isSecureContext
@@ -702,19 +701,7 @@ function setupMic(s) {
     $("mic-note").textContent = "Voice needs an OpenAI API key on the Mac.";
     return;
   }
-  mic.hidden = false;
-  // Hold to talk (release sends), or tap to start and tap again to send.
-  mic.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    if (voice.rec) { voice.ignoreUp = true; stopRecording(); return; }
-    voice.downAt = Date.now();
-    startRecording();
-  });
-  mic.addEventListener("pointerup", () => {
-    if (voice.ignoreUp) { voice.ignoreUp = false; return; }
-    if (voice.rec && Date.now() - voice.downAt > 600) stopRecording();  // it was a hold
-  });
-  mic.addEventListener("contextmenu", (e) => e.preventDefault());  // long-press menu on phones
+  // No hold/tap-to-talk button on the phone: talking goes through Live.
 }
 
 // ---- pairing and startup ------------------------------------------------------------
