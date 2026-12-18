@@ -33,6 +33,16 @@ def _provider(e: BaseException) -> tuple[str, str]:
     return "OpenAI", "OPENAI_API_KEY"
 
 
+def _api_message(msg: str) -> str:
+    """The provider's own sentence from an SDK error ("Error code: 429 - {'error': {'message': ...}}"),
+    without organization, project or account ids, at most 220 characters."""
+    m = re.search(r"""['"]message['"]\s*:\s*(['"])(.*?)\1\s*[,}]""", msg, re.S)
+    text = m.group(2) if m else re.sub(r"^Error code: \d+ - ", "", msg)
+    text = re.sub(r"\b(org|proj|user|acct)[-_][A-Za-z0-9]+", "<id>", text)
+    text = re.sub(r"\s+in organization <id>", "", text)
+    return " ".join(text.replace("\\'", "'").split())[:220]
+
+
 def friendly(e: BaseException, model: str | None = None) -> str:
     name = type(e).__name__
     who, key = _provider(e)
@@ -58,7 +68,17 @@ def friendly(e: BaseException, model: str | None = None) -> str:
     if name == "RateLimitError":
         if "quota" in low or "billing" in low or "credit" in low:
             return f"{who} account is out of credits or over its spending limit. Check billing on the {who} dashboard."
-        return f"{who} rate limit hit, even after retries. Wait a minute and try again."
+        # "... on tokens per day (TPD): Limit 2000000, ... Please try again in 14m2.5s." (no org id shown)
+        kind = re.search(r"\bon ((?:tokens|requests) per \w+)", msg)
+        wait = re.search(r"try again in ([0-9][0-9hms.]*[hms])", msg)
+        what = f" on {kind.group(1)}" if kind else ""
+        model_part = f" for{m}" if m else ""
+        if wait:
+            return f"{who} rate limit{model_part}{what}. It resets in about {wait.group(1)}."
+        says = _api_message(msg)
+        if says and not kind:
+            return f"{who} rate limit hit{model_part}. {who} says: {says}"
+        return f"{who} rate limit hit{model_part}{what}, even after retries. Wait a minute and try again."
     if name == "BadRequestError":
         if "model" in low and ("support" in low or "not" in low):
             return f"The model{m} can't do this request ({msg[:160]}). Try another model."
@@ -140,7 +160,9 @@ def explain(outcome: str, text: str) -> tuple[str, str]:
                    else "Try again. If it keeps happening, check the run's actions.jsonl.")
         return problem, fix
     if outcome == "max_steps":
-        return "I ran out of steps before finishing.", "Try a smaller task, or say which app to use."
+        where = ("raise the step limits in Settings > General > Tasks" if in_app()
+                 else "raise it with --max-steps / --screen-steps (or SAARTHI_MAX_STEPS)")
+        return "I hit the step limit before finishing.", f"To let tasks run longer, {where}."
     if outcome == "escalate":
         return ("This needs the screenshot route, which was off for this task.",
                 "Unlock the Mac (or allow the screen route) and try again.")

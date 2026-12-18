@@ -13,6 +13,10 @@ final class AppSettings: ObservableObject {
     /// With auto-approve: risky shell commands and scripts run without asking too. Sending, deleting,
     /// buying, sudo and shutting down still ask (saarthi/safety.py always_asks). Off by default.
     @Published var allowRisky: Bool { didSet { d.set(allowRisky, forKey: "allowRisky") } }
+    /// Model calls a task may make: the planner's (cheap, text) and the screen route's (a screenshot
+    /// each, so far more costly). A task that hits one stops and says so.
+    @Published var maxSteps: Int { didSet { d.set(maxSteps, forKey: "maxSteps") } }
+    @Published var screenSteps: Int { didSet { d.set(screenSteps, forKey: "screenSteps") } }
     /// How Saarthi works on this Mac (saarthi/modes.py): fast | show | screen. The phone keeps its own.
     @Published var mode: String { didSet { d.set(mode, forKey: "mode") } }
     @Published var review: Bool { didSet { d.set(review, forKey: "review") } }
@@ -60,7 +64,7 @@ final class AppSettings: ObservableObject {
 
     private init() {
         d.register(defaults: [
-            "model": Self.defaultModel, "effort": "low", "autoApprove": false, "allowRisky": false, "review": false, "mode": "fast",
+            "model": Self.defaultModel, "effort": "low", "autoApprove": false, "allowRisky": false, "maxSteps": 40, "screenSteps": 60, "review": false, "mode": "fast",
             "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
@@ -72,6 +76,8 @@ final class AppSettings: ObservableObject {
         effort = d.string(forKey: "effort") ?? "low"
         autoApprove = d.bool(forKey: "autoApprove")
         allowRisky = d.bool(forKey: "allowRisky")
+        maxSteps = max(5, d.integer(forKey: "maxSteps"))
+        screenSteps = max(5, d.integer(forKey: "screenSteps"))
         let m = d.string(forKey: "mode") ?? "fast"
         mode = ["fast", "show", "screen"].contains(m) ? m : "fast"
         review = d.bool(forKey: "review")

@@ -27,7 +27,7 @@ Every run ends with an **outcome** in `runs/results.jsonl` and `saarthi-report`:
 |---|---|
 | `finished` | The model said it was done (you still confirm with y/n/partial) |
 | `escalate` | The planner handed over to the screen route (shown as `planner->screen`) |
-| `max_steps` | Hit the step limit (`--max-steps` 40, `--screen-steps` 60; or `SAARTHI_MAX_STEPS` / `SAARTHI_SCREEN_STEPS`) |
+| `max_steps` | Hit the step limit: 40 planner calls and 60 screen calls by default. Raise them in Settings → General → Tasks, or with `--max-steps` / `--screen-steps` (`SAARTHI_MAX_STEPS` / `SAARTHI_SCREEN_STEPS`) |
 | `rejected` | You stopped it at an approval |
 | `aborted` / `stopped` | Ctrl+C, the failsafe corner, or STOP on the phone |
 | `error` | An API or permission problem; the message says what |

@@ -348,7 +348,7 @@ def spoken_end(summary: dict, task: str = "", names=()) -> str:
     if outcome == "error":
         return f"That didn't work. {text}" if text else "That didn't work."
     if outcome == "max_steps":
-        return "I ran out of steps before finishing."
+        return "I hit the step limit before finishing. You can raise it in Settings."
     if outcome:
         return "That didn't finish."
     return ""

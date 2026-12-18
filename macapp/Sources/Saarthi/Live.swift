@@ -435,6 +435,7 @@ final class LiveController: NSObject, ObservableObject, URLSessionWebSocketDeleg
             cmd = ["cmd": "run", "via": "live", "task": task, "when": args["when"] as? String ?? "now",
                    "auto": settings.autoApprove, "dry_run": false, "review": settings.review,
                    "trust": settings.autoApprove && settings.allowRisky,
+                   "max_steps": settings.maxSteps, "screen_steps": settings.screenSteps,
                    "model": settings.model, "effort": settings.effort]
         case "stop_task":
             cmd = ["cmd": "stop"]

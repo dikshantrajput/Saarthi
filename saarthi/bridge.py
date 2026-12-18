@@ -120,9 +120,9 @@ def make_bridge_args(task: str, opts: dict):
     for flag in ("auto", "dry_run", "review", "trust"):
         if opts.get(flag):
             argv.append("--" + flag.replace("_", "-"))
-    for opt in ("model", "effort"):
+    for opt in ("model", "effort", "max_steps", "screen_steps"):
         if opts.get(opt):
-            argv += ["--" + opt, str(opts[opt])]
+            argv += ["--" + opt.replace("_", "-"), str(opts[opt])]
     from saarthi.modes import normalize
     if normalize(opts.get("mode")):
         argv += ["--mode", normalize(opts.get("mode"))]
@@ -238,7 +238,8 @@ class Bridge:
         """Runs one command. Returns False when the bridge should exit."""
         cmd = msg.get("cmd")
         if cmd == "run":
-            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "trust", "model", "effort", "via", "mode")}
+            opts = {k: msg.get(k) for k in ("auto", "dry_run", "review", "trust", "model", "effort", "via", "mode",
+                                          "max_steps", "screen_steps")}
             if not opts.get("mode"):
                 opts["mode"] = self.mac_mode
             if msg.get("via") == "live":

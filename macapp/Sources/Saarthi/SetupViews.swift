@@ -249,6 +249,13 @@ struct GeneralTab: View {
                        isOn: $settings.allowRisky)
                     .disabled(!settings.autoApprove)
                     .padding(.leading, 18)
+                Stepper("Step limit: \(settings.maxSteps) model calls per task",
+                        value: $settings.maxSteps, in: 5...200, step: 5)
+                Stepper("Screen step limit: \(settings.screenSteps) screenshots per task",
+                        value: $settings.screenSteps, in: 5...200, step: 5)
+                Text("A task stops when it hits a limit. Screen steps send a screenshot each, so they cost far "
+                     + "more: raise that one with care.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle("Review mode: ask \"did it work?\" and save recipes only for confirmed runs", isOn: $settings.review)
             } header: { Text("Tasks") }
 

@@ -25,6 +25,11 @@ class FriendlyMessages(unittest.TestCase):
             (status_error(openai.NotFoundError, 404), "doesn't know the model 'gpt-x'"),
             (status_error(openai.RateLimitError, 429, "You exceeded your current quota"), "out of credits"),
             (status_error(openai.RateLimitError, 429, "Rate limit reached"), "rate limit"),
+            (status_error(openai.RateLimitError, 429, "Rate limit reached for m in organization org-x on tokens "
+                          "per day (TPD): Limit 2000000. Please try again in 14m2.5s."),
+             "on tokens per day. It resets in about 14m2.5s"),
+            (status_error(openai.RateLimitError, 429, "You have hit your usage cap for org-Ab12 this month."),
+             "OpenAI says: You have hit your usage cap for <id> this month."),
             (status_error(openai.InternalServerError, 500), "server problem"),
             (openai.APIConnectionError(request=req), "Can't reach OpenAI"),
             (openai.APITimeoutError(request=req), "didn't answer within"),

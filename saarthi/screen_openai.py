@@ -5,6 +5,7 @@ supplies the Mac driver and the loop."""
 
 from __future__ import annotations
 
+import os
 import time
 
 from saarthi import overlay_client as fx
@@ -23,6 +24,34 @@ PROMPT = """You are operating a real macOS computer for the user.
 - Ignore the terminal window running this agent.
 - Never enter passwords, buy things, send messages, or delete anything unless the task says to. At a login, CAPTCHA or 2FA screen, stop and say so.
 - When finished (or stuck), stop using the computer and reply with a short summary."""
+
+
+# Each call is chained to the last (previous_response_id), so OpenAI counts every earlier screenshot
+# again on every call: by call 60 a call carries the whole run. Every WINDOW steps the chain starts
+# over with the task, what was done so far and the current screenshot, so cost grows in a straight
+# line. SAARTHI_SCREEN_WINDOW=0 keeps one chain for the whole run.
+WINDOW = int(os.environ.get("SAARTHI_SCREEN_WINDOW", 10))
+
+
+def _screenshot_url(outputs: list) -> str | None:
+    """The image of the latest screenshot in a step's computer_call_output items."""
+    for item in reversed(outputs):
+        out = item.get("output") if isinstance(item, dict) else getattr(item, "output", None)
+        url = out.get("image_url") if isinstance(out, dict) else getattr(out, "image_url", None)
+        if url:
+            return url
+    return None
+
+
+def fresh_start(task: str, said: list[str], actions: int, url: str, recent: list[str] | None = None) -> list[dict]:
+    """A new chain: the task, what was done, and the screen as it is now."""
+    done = "; ".join(dict.fromkeys(said))[-1500:] or "(none)"
+    last = "; ".join(recent or [])[-1200:] or "(none)"
+    text = (f"{task}\n\nYou already worked on this ({actions} actions). Your notes so far: {done}\n"
+            f"Your last actions: {last}\n"
+            "The screenshot shows the screen now. Continue from here; don't redo what's done.")
+    return [{"role": "user", "content": [{"type": "input_text", "text": text},
+                                         {"type": "input_image", "image_url": url}]}]
 
 
 def _mods(keys: list[str] | None) -> str | None:
@@ -129,6 +158,7 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
            "Abort: Ctrl+C, or slam the mouse into a screen corner.")
 
     stats: dict = dict(model_calls=0, actions=0, model_secs=0.0, input=0, output=0)
+    recent: list[str] = []
     state = {"step": 0, "rejected": ""}
 
     def before_action(action) -> bool:
@@ -154,6 +184,8 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
             rec["screen_pts"] = [round(v) for v in screen.to_logical(inp["coordinate"])]
         log.action(**rec)
         stats["actions"] += 1
+        recent.append(label)
+        del recent[:-12]  # the last few actions, for a fresh start (fresh_start)
         return True
 
     def approve_safety(call) -> bool:
@@ -168,6 +200,7 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
     outcome, final = "max_steps", ""
     next_input: object = task
     prev = None
+    said: list[str] = []
     try:
         for step in range(1, args.screen_steps + 1):
             state["step"] = step
@@ -184,6 +217,7 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
                 stats["output"] += resp.usage.output_tokens or 0
             if resp.output_text:
                 final = resp.output_text.strip()
+                said.append(final[:200])
                 io.say(f"  [screen {step}] {final}")
 
             calls = [item for item in resp.output if item.type == "computer_call"]
@@ -196,6 +230,10 @@ def run_screen_openai(task: str, args, log, io) -> tuple[str, str, dict]:
                 break
             next_input = [toolset.execute(c, before_action=before_action, approve_safety_checks=approve_safety)
                           for c in calls]
+            url = _screenshot_url(next_input) if WINDOW and step % WINDOW == 0 else None
+            if url:  # start a fresh chain: earlier screenshots aren't counted again
+                next_input, prev = fresh_start(task, said, stats["actions"], url, recent), None
+                io.say(f"  [screen {step}] fresh context (keeps the cost down)")
     except ComputerUseError as e:
         outcome = "rejected" if state["rejected"] else "error"
         final = final or str(e)

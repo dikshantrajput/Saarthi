@@ -229,6 +229,11 @@ route instead of failing.
   Risky steps (`rm`, `sudo`, send, delete, buy…) are marked **⚠**. They always ask, even with
   auto-approve on, and need a click: Return doesn't count. These are the same rules as in the terminal.
 
+  Settings → General → Tasks also sets the **step limits**: model calls per task for the planner
+  (40) and for the screen route (60, a screenshot each, so they cost far more). A task that hits
+  one stops and says where to raise it. The screen route starts a fresh context every 10 steps
+  (`SAARTHI_SCREEN_WINDOW`), so earlier screenshots aren't paid for again on every call.
+
   Settings → General → **Allow risky commands too** (needs auto-approve, off by default) lets other
   risky-looking shell commands and scripts (`mv`, `curl`, `kill`, `git push`, writing into a file…)
   run without asking; they still show in the step list. Sending, deleting, buying, `sudo`,

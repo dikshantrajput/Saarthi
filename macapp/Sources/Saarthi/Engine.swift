@@ -293,6 +293,7 @@ final class Engine: ObservableObject {
         if proc == nil { start() }
         let cmd: [String: Any] = ["cmd": "run", "task": t, "auto": settings.autoApprove, "dry_run": dryRun,
                                   "trust": settings.autoApprove && settings.allowRisky,
+                                  "max_steps": settings.maxSteps, "screen_steps": settings.screenSteps,
                                   "review": settings.review, "model": settings.model, "effort": settings.effort,
                                   "via": via, "mode": settings.mode]
         if state == .ready { send(cmd) } else { queuedRun = cmd }
