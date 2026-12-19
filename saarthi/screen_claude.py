@@ -31,6 +31,7 @@ PROMPT = """You are operating a real macOS computer for the user through screens
 - The screen is a Mac: use "super" for the Command key (e.g. super+space for Spotlight, super+l for a browser address bar, super+t for a new tab).
 - Prefer keyboard shortcuts over hunting for small UI targets. Spotlight (super+space) is the fastest way to open apps.
 - When a target is small or ambiguous, zoom in before clicking.
+- When there is a lot of text to read and it would take scrolling, don't spend a turn per screenful. First zoom the app out (super+minus, a few times) while the text stays legible, and take one screenshot. If it still doesn't fit, put several scroll + screenshot pairs in the same reply, each scroll a little under one screen so no line is missed. Put the zoom back (super+0) when you're done reading.
 - End each group of actions with a screenshot so you can verify the result before continuing.
 - After each step, state in one short sentence what the screenshot shows and whether the step succeeded. If it didn't, try a different approach rather than repeating the same click.
 - Ignore the terminal window running this agent; don't type into it or close it.
