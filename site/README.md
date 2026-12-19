@@ -52,7 +52,7 @@ VIDEOS.md               the shot list, recording setup and ffmpeg commands
 
 ## Deploy
 
-The landing page is live at https://dikshantrajput.github.io/saarthi-site/. GitHub Pages serves the root of the public `dikshantrajput/saarthi-site` repository's `main` branch.
+The landing page is live at https://saarthi.run/. GitHub Pages serves the root of the public `dikshantrajput/saarthi-site` repository's `main` branch.
 
 After editing the site, sign in with `gh auth login` if needed, then run `site/tools/publish-pages.sh` from the application repository. It publishes the HTML, assets, and crawler metadata. GitHub Pages rebuilds on push.
 

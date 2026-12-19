@@ -14,7 +14,7 @@ Type it, say it, or send it from your phone. It asks before anything risky.
 ![macOS 13+ · Apple Silicon](https://img.shields.io/badge/macOS-13%2B%20·%20Apple%20Silicon-lightgrey)
 
 **[⬇ Download for Mac](https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg)** ·
-[Get started](#get-started) · [Phone remote](docs/remote.md) · [All features](docs/usage.md) · [How it works](docs/how-it-works.md)
+[Website](https://saarthi.run) · [Get started](#get-started) · [Phone remote](docs/remote.md) · [All features](docs/usage.md) · [How it works](docs/how-it-works.md)
 
 <!-- LAUNCH VIDEO: paste the YouTube link here once it is uploaded, e.g.
 **[▶ Watch the launch video (90 s)](https://youtu.be/VIDEO_ID)**
