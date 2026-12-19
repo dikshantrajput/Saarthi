@@ -241,7 +241,7 @@ class ProtocolTests(unittest.TestCase):
              mock.patch.object(system, "keep_system_awake", lambda: None), \
              mock.patch.dict(os.environ, {"SAARTHI_PORT": "0"}):
             lines.send(cmd="remote", on=True, mode="local")
-            on = out.wait(lambda e: e["type"] == "remote" and e.get("on"))
+            on = out.wait(lambda e: e["type"] == "remote" and e.get("on"), timeout=60)   # slow hostname lookup on CI
             self.assertIn("/pair?code=", on["pairing_url"])
             self.assertIs(b.remote.srv.RequestHandlerClass.app.runner, b.runner)
             lines.send(cmd="remote", on=False)

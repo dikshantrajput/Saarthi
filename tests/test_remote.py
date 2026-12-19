@@ -182,6 +182,7 @@ class ServerTests(unittest.TestCase):
             if evs:
                 pending = evs[0]["pending"]
                 break
+            time.sleep(0.02)   # since() returns at once when there are older events
         self.assertIsNotNone(pending, "risky step should ask the phone even with auto on")
         status, _, _ = self.req("POST", "/api/answer", {"pending": pending, "approved": True}, cookie, h)
         self.assertEqual(status, 200)
