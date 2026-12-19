@@ -310,3 +310,28 @@ button:active,.button:active,.get:active,.vd-options label:active,.gallery-selec
 .get {background:#1b322c;border-color:#1b322c;color:white;font-weight:580}
 .get:hover,.button:hover {text-decoration:none}
 .install li p strong {font-size:inherit;font-weight:620;letter-spacing:normal;display:inline}
+
+#live-remote { margin-top: clamp(32px, 5vw, 72px); }
+#live-remote {
+  display:grid; grid-template-columns:minmax(0, .85fr) minmax(0, 1.15fr);
+  gap:clamp(24px,4vw,72px); align-items:center; overflow:hidden;
+  max-width:min(1420px,calc(100% - 2 * var(--pad))); border-radius:24px;
+  padding:clamp(26px,5vw,76px); background:#173c35; color:#fff9e9;
+}
+#live-remote .label {color:#b4d8c1}
+.remote-story-copy {container-type:inline-size}
+#live-remote h2 {font-size:clamp(26px,13cqi,64px); line-height:.98}
+#live-remote h2 em {font-family:Fraunces,Georgia,serif; font-weight:450; color:#d0e8a3}
+.remote-story-copy > p:not(.label) {max-width:36ch; margin-top:22px}
+.remote-story-copy small {display:block; max-width:44ch; margin-top:24px; color:#c2d4c8}
+.remote-story-scene {position:relative; isolation:isolate; aspect-ratio:1.53}
+.remote-story-mac,.remote-story-phone {position:absolute; box-shadow:0 18px 36px #09231d80}
+.remote-story-mac {width:85%; top:12%; left:0; border:5px solid #14241e; border-radius:10px; transform:rotate(-3deg)}
+.remote-story-phone {height:93%; width:auto; bottom:0; right:2%; border:4px solid #14241e; border-radius:18px; transform:rotate(5deg)}
+@media(max-width:760px){#live-remote{grid-template-columns:1fr}.remote-story-scene{width:100%;max-width:480px;margin:auto}}
+/* Frame the desktop portion of the still beside the separate phone screenshot. */
+.remote-story-mac {
+  aspect-ratio:1;
+  object-fit:cover;
+  object-position:right center;
+}

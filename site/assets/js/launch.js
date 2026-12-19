@@ -63,6 +63,7 @@ const voiceExamples = {
   draft: [['draft', 'Writing the email to Priya'], ['attachment', 'PDF attached · draft ready']],
   note: [['desktop', 'Opening TextEdit'], ['note', 'Design review note ready']]
 };
+const heroMediaVersions = {'report': 'c161fd5029', 'draft': '93d183a0fa', 'youtube': '64b6ef98f9'};
 let activeExample = 'report';
 const demoFilm = document.getElementById('vd-film');
 const demoStage = voiceDemo.querySelector('.vd-stage');
@@ -91,7 +92,8 @@ function playExample(key, narrated = true) {
   row.scrollTo({left: pill.offsetLeft - (row.clientWidth - pill.offsetWidth) / 2, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
   for (const quote of voiceDemo.querySelectorAll('[data-quote]')) quote.setAttribute('aria-hidden', String(quote.dataset.quote !== key));
   const result = voiceExamples[key][1][1];
-  demoScreen.src = 'assets/voice-demo/' + key + '-poster.webp';
+  const revision = heroMediaVersions[key] ? '?v=' + heroMediaVersions[key] : '';
+  demoScreen.src = 'assets/voice-demo/' + key + '-poster.webp' + revision;
   demoScreen.alt = 'Saarthi menu-bar result: ' + result;
   demoScreen.hidden = false;
   demoFilm.hidden = true;
@@ -105,7 +107,7 @@ function playExample(key, narrated = true) {
   };
   demoStatus.textContent = 'Opening Saarthi…';
   demoFilm.muted = !narrated;
-  demoFilm.src = 'assets/voice-demo/' + key + '-run.mp4';
+  demoFilm.src = 'assets/voice-demo/' + key + '-run.mp4' + revision;
   demoFilm.onplaying = () => { demoFilm.hidden = false; demoScreen.hidden = true; };
   demoFilm.ontimeupdate = () => {
     const remaining = demoFilm.duration - demoFilm.currentTime;

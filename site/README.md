@@ -52,47 +52,9 @@ VIDEOS.md               the shot list, recording setup and ffmpeg commands
 
 ## Deploy
 
-The `site/` folder is the whole site: no build step, about 11 MB, largest file 3.2 MB. Any static host
-works. The two that fit best, both free:
+The landing page is live at https://dikshantrajput.github.io/saarthi-site/. GitHub Pages serves the root of the public `dikshantrajput/saarthi-site` repository's `main` branch.
 
-**Cloudflare Pages (recommended).** Free with no bandwidth cap (the films are most of the traffic),
-a fast CDN in India, and it reads `_headers` for caching and security headers.
-1. dash.cloudflare.com → Workers & Pages → Create → Pages → **Connect to Git** → pick the repo.
-2. Framework preset **None**, build command empty, **build output directory `site`**.
-3. Every push to `main` deploys; pull requests get preview URLs. The site is live at
-   `https://<project>.pages.dev` straight away.
-4. Custom domain: the project → Custom domains → Set up a domain. If the domain is registered at (or
-   moved to) Cloudflare, DNS and HTTPS are set up for you.
-
-**GitHub Pages.** Fine too, and the simplest once the repo is public. It ignores `_headers`, so
-caching is GitHub's default (10 minutes). Add `.github/workflows/pages.yml`:
-
-```yaml
-name: Pages
-on:
-  push: { branches: [main], paths: ["site/**"] }
-  workflow_dispatch:
-permissions: { contents: read, pages: write, id-token: write }
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: d
-        uses: actions/deploy-pages@v4
-```
-
-Then Settings → Pages → Source: GitHub Actions. All paths are relative, so it works at
-`https://dikshantrajput.github.io/Saarthi/` and on a custom domain.
-
-**After the domain is live**, run `tools/set-domain.sh https://your.domain/` once and commit: share
-previews need the absolute image URL it writes.
-
-Vercel and Netlify work as well, but Vercel's free plan is for non-commercial use only, and Netlify's
-free plan has a monthly usage allowance.
+After editing the site, sign in with `gh auth login` if needed, then run `site/tools/publish-pages.sh` from the application repository. It publishes the HTML, assets, and crawler metadata. GitHub Pages rebuilds on push.
 
 ## Regenerating images
 
