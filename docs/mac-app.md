@@ -10,7 +10,7 @@ It bundles its own Python, so the Mac it runs on needs no Python, Homebrew or ve
 Apple Silicon and macOS 13 or later.
 
 - [Build it](#build-it)
-- [Keep permissions across rebuilds: the saarthi-dev certificate](#keep-permissions-across-rebuilds-the-saarthi-dev-certificate)
+- [Keep permissions across rebuilds](#keep-permissions-across-rebuilds)
 - [For testers: opening an unsigned download](#for-testers-opening-an-unsigned-download)
 - [First run](#first-run)
 - [Using it](#using-it)
@@ -543,5 +543,5 @@ entitlements if notarization rejects something. `xcrun notarytool log <id>` says
 | "Voice needs the built app" | A `swift build` binary has no Info.plist, and macOS kills apps that open the mic without one. Use `scripts/build_app.sh`. |
 | "On-device recognition … isn't installed" | Add that language under System Settings → Keyboard → Dictation, or use OpenAI. |
 | A spoken "yes" did nothing on a ⚠ card | That's the rule: risky steps need a click. |
-| Build: "isn't trusted for code signing" | Step 4 of the [certificate section](#keep-permissions-across-rebuilds-the-saarthi-dev-certificate). |
+| Build: "isn't trusted for code signing" | Step 4 of the [certificate section](#keep-permissions-across-rebuilds). |
 | Build: "Operation not permitted" copying the app | The script stages the DMG under `$TMPDIR` for this reason. If you changed that, macOS 15's App Management protection blocks writing into a signed .app in your home folder. |
