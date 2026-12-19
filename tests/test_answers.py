@@ -53,7 +53,8 @@ class Pipeline(unittest.TestCase):
         self.assertFalse((runs / "recipes.json").exists())
 
     def test_a_task_without_an_answer_is_still_saved_as_a_recipe(self):
-        summary, runs, _ = self.run_task("open the q3 report", ("finished", "Opened it.", planner_stats("")))
+        with mock.patch("saarthi.rules.open_app", lambda n: (False, "no such app")):   # never launch one for real
+            summary, runs, _ = self.run_task("open the q3 report", ("finished", "Opened it.", planner_stats("")))
         self.assertEqual(summary["answer"], "")
         self.assertIn("open the q3 report", (runs / "recipes.json").read_text())
 

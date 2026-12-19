@@ -21,6 +21,8 @@ final class AppSettings: ObservableObject {
     @Published var mode: String { didSet { d.set(mode, forKey: "mode") } }
     @Published var review: Bool { didSet { d.set(review, forKey: "review") } }
     @Published var recordingMode: Bool { didSet { d.set(recordingMode, forKey: "recordingMode") } }
+    /// Show each step's command in a pill at the top of the screen. Off by default.
+    @Published var debugMode: Bool { didSet { d.set(debugMode, forKey: "debugMode") } }
     @Published var hotKeyCode: UInt32 { didSet { d.set(Int(hotKeyCode), forKey: "hotKeyCode") } }
     @Published var hotKeyMods: UInt32 { didSet { d.set(Int(hotKeyMods), forKey: "hotKeyMods") } }
     @Published var hotKeyLabel: String { didSet { d.set(hotKeyLabel, forKey: "hotKeyLabel") } }
@@ -65,7 +67,7 @@ final class AppSettings: ObservableObject {
     private init() {
         d.register(defaults: [
             "model": Self.defaultModel, "effort": "low", "autoApprove": false, "allowRisky": false, "maxSteps": 40, "screenSteps": 60, "review": false, "mode": "fast",
-            "recordingMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
+            "recordingMode": false, "debugMode": false, "hotKeyCode": kVK_Space, "hotKeyMods": optionKey, "hotKeyLabel": "⌥Space",
             "remoteOn": false, "remoteMode": "tailscale", "remoteAllowUser": "", "onboarded": false,
             "holdToTalk": true, "sttEngine": "openai", "appleLocale": "en-IN", "voiceWords": "",
             "voiceMuted": false, "speakMode": "smart", "talkLevel": "normal", "followups": "on", "speechVoice": "openai",
@@ -82,6 +84,7 @@ final class AppSettings: ObservableObject {
         mode = ["fast", "show", "screen"].contains(m) ? m : "fast"
         review = d.bool(forKey: "review")
         recordingMode = d.bool(forKey: "recordingMode")
+        debugMode = d.bool(forKey: "debugMode")
         hotKeyCode = UInt32(d.integer(forKey: "hotKeyCode"))
         hotKeyMods = UInt32(d.integer(forKey: "hotKeyMods"))
         hotKeyLabel = d.string(forKey: "hotKeyLabel") ?? "⌥Space"

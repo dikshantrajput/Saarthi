@@ -293,6 +293,18 @@ class InAppMessagesTests(unittest.TestCase):
             self.assertIn(".env", errors.friendly(e))
 
 
+class CommandPill(unittest.TestCase):
+    def test_debug_mode_off_hides_only_the_command_pill(self):
+        from saarthi import overlay_client as fx
+        for on, kinds in ((False, ["click"]), (True, ["status", "click"])):
+            sent = []
+            with mock.patch.object(fx, "SHOW_COMMANDS", on), \
+                 mock.patch.object(fx, "send", lambda sent=sent, **m: sent.append(m["t"])):
+                fx.status("open app Notes")
+                fx.click(1, 2)
+            self.assertEqual(sent, kinds)
+
+
 if __name__ == "__main__":
     unittest.main()
 

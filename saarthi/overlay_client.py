@@ -1,7 +1,8 @@
 """
 Send drawing commands to overlay.py (auto-starts it). Every call is fire-and-forget and silently
 does nothing if the overlay can't run, so the agent never fails because of it.
-Disable with SAARTHI_OVERLAY=0 (AGENT_OVERLAY=0 also works).
+Disable with SAARTHI_OVERLAY=0 (AGENT_OVERLAY=0 also works). SAARTHI_SHOW_COMMANDS=0 hides only the
+pill at the top that names each step (the app's "Debug mode" setting).
 
 Also provides glide(): smooth, visible mouse movement with a trail.
 
@@ -21,6 +22,7 @@ from pathlib import Path
 
 PORT = 47821
 ENABLED = os.environ.get("SAARTHI_OVERLAY", os.environ.get("AGENT_OVERLAY", "1")) != "0"
+SHOW_COMMANDS = os.environ.get("SAARTHI_SHOW_COMMANDS", "1") != "0"
 _sock: socket.socket | None = None
 _ready: bool | None = None
 
@@ -67,7 +69,8 @@ def send(**msg) -> None:
 
 
 def status(text: str, secs: float = 3) -> None:
-    send(t="status", text=text, secs=secs)
+    if SHOW_COMMANDS:
+        send(t="status", text=text, secs=secs)
 
 
 def click(x: float, y: float, color: str = "red") -> None:

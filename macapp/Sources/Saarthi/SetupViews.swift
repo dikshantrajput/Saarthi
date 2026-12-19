@@ -264,6 +264,8 @@ struct GeneralTab: View {
                     .onChange(of: settings.recordingMode) { _ in engine.restartSoon() }
                 Text("Off by default. When on, the overlay can also appear in the screenshots sent to the model.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Debug mode: show each command at the top of the screen", isOn: $settings.debugMode)
+                    .onChange(of: settings.debugMode) { _ in engine.restartSoon() }
                 Toggle("Open Saarthi when I log in", isOn: $loginOn)
                     .onChange(of: loginOn) { on in
                         if let err = LoginItem.set(on) { loginMessage = err } else { loginMessage = LoginItem.statusText }

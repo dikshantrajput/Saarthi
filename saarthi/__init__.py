@@ -7,4 +7,4 @@ Routes, cheapest first:
   screen    AI with screenshots + mouse/keyboard (OpenAI or Claude computer use)
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

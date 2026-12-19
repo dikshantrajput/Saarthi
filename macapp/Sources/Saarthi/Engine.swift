@@ -267,6 +267,7 @@ final class Engine: ObservableObject {
         env["SAARTHI_REVIEW"] = settings.review ? "1" : "0"
         env["SAARTHI_MODE"] = settings.mode
         env["SAARTHI_VOICE_WORDS"] = settings.voiceWords  // names transcription must keep exact
+        env["SAARTHI_SHOW_COMMANDS"] = settings.debugMode ? "1" : "0"  // the pill at the top of the screen
         if settings.recordingMode { env["SAARTHI_OVERLAY_RECORDABLE"] = "1" } else {
             env.removeValue(forKey: "SAARTHI_OVERLAY_RECORDABLE")
         }

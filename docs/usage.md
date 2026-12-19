@@ -212,6 +212,7 @@ ANTHROPIC_API_KEY=                   # only for SAARTHI_SCREEN=claude (or run `a
 SAARTHI_CLAUDE_MODEL=claude-opus-5-5
 SAARTHI_RUNS=runs                   # where logs, results.jsonl and recipes.json go
 SAARTHI_OVERLAY=1                   # 0 turns off the on-screen trail and highlights
+SAARTHI_SHOW_COMMANDS=1             # 0 hides the status pill (the app sets this from Settings: Debug mode)
 SAARTHI_PORT=8765                   # saarthi serve: local port
 SAARTHI_NTFY_URL=                   # saarthi serve: optional push alerts, https://ntfy.sh/<random-topic>
 SAARTHI_CONFIG_DIR=~/.config/saarthi   # where paired-phone sessions are kept
@@ -253,7 +254,7 @@ The agent shows its moves on screen:
 - mouse movement with a trail
 - click ripples
 - highlight boxes
-- a status pill
+- a status pill naming each step (in the app, only with **Settings > General > Debug mode** on; off by default)
 
 These draw in a click-through window that screenshots don't capture. Disable it with `SAARTHI_OVERLAY=0`.
 

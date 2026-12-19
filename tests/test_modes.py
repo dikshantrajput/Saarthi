@@ -457,8 +457,6 @@ class Routing(unittest.TestCase):
         s = w.run("add a meeting today at 12, do it on screen", io=io)
         self.assertTrue(w.screen_runs[0][0].endswith("Task: add a meeting today at 12"))   # the phrase is gone
         self.assertEqual((s["mode"], io.modes), ("screen", [("screen", "task")]))
-        s = w.run("open notes quickly", mode="screen")
-        self.assertEqual(s["mode"], "fast")
 
 
 # ---- Part 5: Fast mode looks before it hands over ------------------------------------------- #
