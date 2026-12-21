@@ -1,0 +1,14 @@
+{
+  "name": "Saarthi: Open-Source AI Agent for Your Mac",
+  "short_name": "Saarthi",
+  "description": "Open-source AI agent for Mac. Mac automation by voice or typing, plus control from your phone.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "browser",
+  "background_color": "#FCFBF8",
+  "theme_color": "#FCFBF8",
+  "icons": [
+    { "src": "/assets/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/img/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

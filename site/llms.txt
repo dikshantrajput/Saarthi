@@ -1,0 +1,26 @@
+# Saarthi
+
+> Saarthi is an open-source (MIT) AI agent for Mac. You type or say a task, at your desk or from a paired phone, and it does it in the Mac’s own apps, such as Mail, Calendar, Notes, Finder and your browser. It asks before sending, deleting or buying anything, and runs on your own OpenAI API key. It needs a Mac with Apple Silicon on macOS 13 or later.
+
+- It reads apps through macOS accessibility, so most tasks need no screenshots; it looks at the screen only when it has to.
+- Voice and typed tasks in English, Hindi and Hinglish, plus a live voice mode you can interrupt.
+- Remote control from your phone over your own Tailscale network: send a task, watch the Mac's screen live, approve or stop it.
+- Sending, deleting, buying, `rm` and `sudo` always wait for a click or tap. A spoken "yes" doesn't count.
+- No Saarthi server, account or analytics. You pay OpenAI directly for what you use.
+- An open-source alternative to OpenAI's Skydive, with no ChatGPT plan needed. Saarthi isn't made by or affiliated with OpenAI.
+- The app isn't signed with an Apple Developer ID or notarized yet, so macOS blocks the first launch until you allow it once.
+
+## Links
+
+- [Website](https://saarthi.run/): overview, demos and FAQ
+- [Download for Mac](https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg): latest release DMG
+- [GitHub repository](https://github.com/dikshantrajput/Saarthi): source code, MIT license
+- [README](https://github.com/dikshantrajput/Saarthi#readme): what it does and how to get started
+
+## Docs
+
+- [Using Saarthi](https://github.com/dikshantrajput/Saarthi/blob/main/docs/usage.md): every feature and setting
+- [Mac app](https://github.com/dikshantrajput/Saarthi/blob/main/docs/mac-app.md): the menu-bar app, voice and first launch of an unsigned download
+- [Remote control from your phone](https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md): pairing, live view and security
+- [How it works](https://github.com/dikshantrajput/Saarthi/blob/main/docs/how-it-works.md): the routes it tries, from cheapest to full screen control
+- [Troubleshooting](https://github.com/dikshantrajput/Saarthi/blob/main/docs/troubleshooting.md)

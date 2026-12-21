@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Saarthi — Say it. Saarthi does it.</title>
-<meta name="description" content="Say it. Saarthi does it. An open-source alternative to OpenAI's Skydive that does tasks on your Mac from plain words, typed or spoken, at your desk or from your phone. It takes the cheapest route first, skips screenshots when it can, and asks before anything risky. Free, MIT licensed, runs on your own OpenAI key.">
+<title>Saarthi: Open-Source AI Agent for Your Mac</title>
+<meta name="description" content="Open-source AI agent for Mac. Mac automation by voice or typing, plus control from your phone. Asks before anything risky; runs on your own OpenAI key.">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#FCFBF8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B0F24" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -13,41 +14,187 @@
 <meta property="og:url" content="https://saarthi.run/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Saarthi">
-<meta property="og:title" content="Say it. Saarthi does it.">
-<meta property="og:description" content="Ask out loud or type it, and Saarthi gets the job done in your Mac apps, checking with you before anything risky. Free and open source.">
+<meta property="og:title" content="Saarthi: Open-Source AI Agent for Your Mac">
+<meta property="og:description" content="An open-source AI agent for Mac: Mac automation by voice or typing, plus control from your phone. It asks before anything risky and runs on your own OpenAI key.">
 <meta property="og:image" content="https://saarthi.run/assets/img/launch-preview.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Saarthi’s desktop demo showing an inbox and the request to read three unread emails.">
+<meta property="og:image:alt" content="Saarthi on a Mac: the request “Read my three unread emails” beside a Mail inbox, with three messages found.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Say it. Saarthi does it.">
-<meta name="twitter:description" content="An open-source Mac agent for voice and typed tasks, with optional phone control.">
+<meta name="twitter:title" content="Saarthi: Open-Source AI Agent for Your Mac">
+<meta name="twitter:description" content="Open-source AI agent for Mac. Mac automation by voice or typing, plus control from your phone. It asks before anything risky.">
+<meta name="twitter:image:alt" content="Saarthi on a Mac: the request “Read my three unread emails” beside a Mail inbox, with three messages found.">
 <meta name="twitter:image" content="https://saarthi.run/assets/img/launch-preview.jpg">
 <link rel="icon" href="assets/img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/img/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
 <link rel="preload" href="assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/css/launch.css">
 <script src="assets/js/launch.js?v=a6b322042b" defer></script>
 <script type="application/ld+json">
 {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "Saarthi",
-  "applicationCategory": "UtilitiesApplication",
-  "operatingSystem": "macOS 13 or later (Apple Silicon)",
-  "description": "An open-source alternative to OpenAI's Skydive: a macOS agent that does tasks from plain words, typed or spoken, from the Mac or a paired phone. It uses the cheapest reliable route first and asks before risky steps.",
-  "license": "https://opensource.org/licenses/MIT",
-  "isAccessibleForFree": true,
-  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "downloadUrl": "https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg",
-  "codeRepository": "https://github.com/dikshantrajput/Saarthi",
-  "softwareHelp": "https://github.com/dikshantrajput/Saarthi#readme"
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "WebSite",
+   "@id": "https://saarthi.run/#website",
+   "url": "https://saarthi.run/",
+   "name": "Saarthi",
+   "inLanguage": "en",
+   "description": "Open-source AI agent for Mac. Mac automation by voice or typing, plus control from your phone.",
+   "publisher": {
+    "@id": "https://saarthi.run/#author"
+   }
+  },
+  {
+   "@type": "Person",
+   "@id": "https://saarthi.run/#author",
+   "name": "Dikshant Rajput",
+   "url": "https://github.com/dikshantrajput",
+   "sameAs": [
+    "https://github.com/dikshantrajput"
+   ]
+  },
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://saarthi.run/#app",
+   "name": "Saarthi",
+   "url": "https://saarthi.run/",
+   "description": "An open-source alternative to OpenAI's Skydive: a macOS agent that does tasks from plain words, typed or spoken, from the Mac or a paired phone. It uses the cheapest reliable route first and asks before risky steps.",
+   "applicationCategory": "UtilitiesApplication",
+   "operatingSystem": "macOS 13 or later (Apple Silicon)",
+   "softwareVersion": "0.2.1",
+   "softwareRequirements": "A Mac with Apple Silicon on macOS 13 or later, and an OpenAI API key",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "isAccessibleForFree": true,
+   "downloadUrl": "https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg",
+   "license": "https://opensource.org/licenses/MIT",
+   "codeRepository": "https://github.com/dikshantrajput/Saarthi",
+   "softwareHelp": {
+    "@type": "CreativeWork",
+    "url": "https://github.com/dikshantrajput/Saarthi#readme"
+   },
+   "image": "https://saarthi.run/assets/img/icon-512.png",
+   "screenshot": {
+    "@type": "ImageObject",
+    "url": "https://saarthi.run/assets/voice-demo/report-poster.webp",
+    "width": 1440,
+    "height": 900,
+    "caption": "Saarthi’s menu-bar popover showing the completed report task beside Preview"
+   },
+   "author": {
+    "@id": "https://saarthi.run/#author"
+   },
+   "publisher": {
+    "@id": "https://saarthi.run/#author"
+   }
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://saarthi.run/#faq",
+   "url": "https://saarthi.run/#privacy",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "How is it different from OpenAI's Skydive?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Both do tasks in your Mac apps from what you say or type. Skydive is part of the ChatGPT Mac app and needs a ChatGPT Pro plan or a Business workspace with a Premium seat. Saarthi is a free, open-source app: it runs on your own OpenAI API key, so you pay only for what you use, and you can read every line of its code. It also works from your phone, and understands Hindi and Hinglish.<\/p><p>Saarthi isn't made by or affiliated with OpenAI.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Why does macOS block it the first time?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Saarthi isn't signed with an Apple Developer ID or notarized yet, so macOS can't check it and blocks the first launch. Click Done, open System Settings → Privacy & Security, scroll to Security and click Open Anyway, then enter your password. After that it opens normally.<\/p><p>The code is all on GitHub, and you can build the app yourself from source. Only download it from the <a href=\"https://github.com/dikshantrajput/Saarthi/releases\">official Releases page<\/a>.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What leaves my Mac?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Your task's words, and what's in the window it's working on (button names, field labels, the text it reads), go to the AI model you chose. A screenshot goes only when it has to look, at most 3 per task, or on the full-screen route. Voice recordings go to OpenAI to be turned into text, unless you pick Apple's on-device recognizer.<\/p><p>Nothing goes to us. There's no Saarthi server, account or analytics.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can it send an email, or delete something, without me?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>No. Sending, deleting, buying, rm, sudo, and buttons named like Send, Delete, Buy or Sign Out always ask, even with auto-approve on. They need a click or a tap. A spoken “yes” doesn't count, and the engine enforces that, not just the buttons. A question with no answer counts as no.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can someone reach my Mac from the internet?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Not through Saarthi. The phone server listens only on the Mac itself. <a href=\"https://tailscale.com\">Tailscale<\/a> makes it reachable from your own devices, encrypted, never from the public internet, with no router ports to open. For a quick test at home there's a Wi-Fi-only mode; it isn't encrypted, so it's for testing only.<\/p><p>A phone must be paired with a one-time link that works once, for 10 minutes. You can limit it to your own Tailscale login, and every pairing, task, answer and stop goes to an audit log. One command logs out every phone. <a href=\"https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md#security\">How remote security works ↗<\/a><\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it read my passwords?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Password fields are never read, and it won't type your password. Remembered facts refuse passwords, codes and card numbers.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Where are my API keys?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>In your Mac's Keychain (the app), or a .env file in your project folder (the command line). The phone never gets your key: for live voice, the Mac hands it a key that expires in 60 seconds and can only open a Saarthi call.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How do I stop it?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Press Stop in the popover or the floating strip (⌘.), say “stop” (or “ruko”, “bas”), press STOP on the phone, or push the mouse into a corner of the screen. It stops before its next step. A spoken task you haven't confirmed yet can be cancelled with Esc or Cancel.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it record me?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>The microphone is open only while you hold the key, during a live call, or for about 5 seconds after it offers a follow-up to something you asked by voice. macOS's mic indicator shows it. Nothing is recorded to disk. The usage logs keep seconds and cost, never your words.<\/p>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Which AI models does it use?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<ul><li><b>Planner:<\/b> OpenAI gpt-6.1-terra by default, at low reasoning effort (changeable in Settings).<\/li><li><b>Full screen control:<\/b> OpenAI computer use, or Claude computer use if you switch it.<\/li><li><b>Speech to text:<\/b> OpenAI gpt-transcribe, or Apple's recognizer on your Mac (free, private).<\/li><li><b>Live voice:<\/b> OpenAI gpt-realtime-2.1-mini; the full model is an option.<\/li><li><b>Spoken replies:<\/b> OpenAI gpt-4o-mini-tts, or your Mac's own voice (free, offline).<\/li><\/ul>"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What does it cost to run?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "<p>Saarthi is free, and you bring your own OpenAI API key: no Saarthi subscription, no markup. You pay OpenAI directly for what you use, at their prices (these are from December 2026):<\/p><ul><li>Shortcut rules and saved recipes: no AI, nothing to pay.<\/li><li>Voice commands: $0.0045 a minute of speech, so a 3-second command is about $0.0002.<\/li><li>Live voice: about 2–4 cents a minute on the default model. There's a daily limit, 30 minutes unless you change it.<\/li><li>Spoken replies in the OpenAI voice: about $0.015 a minute of speech. The Mac's voice is free.<\/li><\/ul><p>We haven't published an average cost per planner task yet. saarthi-report shows your own, per route and model. Set a monthly limit in OpenAI's billing settings before leaving it running.<\/p>"
+     }
+    }
+   ]
+  }
+ ]
 }
 </script>
 </head><body id="top">
 <a class="skip" href="#main">Skip to content</a>
-<header><a class="wordmark" href="#top"><img src="assets/img/logo.webp" alt="">Saarthi</a>
+<header><a class="wordmark" href="#top"><img src="assets/img/logo.webp" width="96" height="96" alt="">Saarthi</a>
 <nav aria-label="Site"><a href="#uses">Use cases</a><a href="#remote">Phone remote</a><a href="#privacy">FAQ</a></nav>
 <div class="header-end"><a class="header-icon" href="#mac-demo" title="Play the voice demo" aria-label="Play the voice demo"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg></a><a class="header-icon github" href="https://github.com/dikshantrajput/Saarthi" title="Saarthi on GitHub" aria-label="Saarthi on GitHub"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a><a class="get" href="#install">Start</a><button id="menu" aria-expanded="false" aria-controls="mobile-menu">Menu</button></div>
 </header>
@@ -56,7 +203,7 @@
 <section class="hero" id="desktop">
   <div class="hero-copy">
     <h1>Say it. <br><em>Saarthi does it.</em></h1>
-    <p>Ask out loud or type it. Saarthi gets the job done in your Mac apps,<br class="wide"> and checks with you before anything risky.</p>
+    <p>Saarthi is an open-source AI agent for Mac. Ask out loud or type it,<br class="wide"> and it gets the job done in your Mac apps, checking with you before anything risky.<br class="wide"> It needs an Apple Silicon Mac on macOS 13+ and your own OpenAI key.</p>
     <a class="button primary" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">↓ &nbsp; Download for Mac</a>
     <small><a href="https://github.com/dikshantrajput/Saarthi">Open source</a> · Apple Silicon · macOS 13+ · Bring your own OpenAI key</small>
   </div>
@@ -103,7 +250,7 @@
     <small>Pair once over Tailscale. Leave your Mac awake and unlocked with Saarthi running.</small>
   </div>
   <figure class="remote-story-scene" aria-label="Example of monitoring an email task remotely">
-    <img class="remote-story-mac" src="assets/img/stills/hero-approve.webp" alt="The approval step on the Mac" loading="lazy">
+    <img class="remote-story-mac" src="assets/img/stills/hero-approve.webp" width="1600" height="1140" alt="The approval step on the Mac" loading="lazy">
     <img class="remote-story-phone" src="assets/img/shots/mac-control-phone.webp" width="800" height="1783" alt="Saarthi’s Mac control screen showing a stopped task, the new task form, and live screen controls" loading="lazy">
   </figure>
 </section>
@@ -135,16 +282,16 @@
 <section class="companion section" aria-labelledby="companion-title">
   <div><p class="label">On-screen companion</p><h2 id="companion-title">See what Saarthi is doing.</h2><p class="companion-intro">The pony in the floating strip changes as your task moves along.</p></div>
   <ul class="poses">
-    <li><img loading="lazy" src="assets/img/mascot/listening.webp" alt=""><strong>Listening</strong><span>Taking your request</span></li>
-    <li><img loading="lazy" src="assets/img/mascot/thinking.webp" alt=""><strong>Thinking</strong><span>Choosing the next step</span></li>
-    <li><img loading="lazy" src="assets/img/mascot/working.webp" alt=""><strong>Working</strong><span>Acting in your app</span></li>
-    <li><img loading="lazy" src="assets/img/mascot/paused.webp" alt=""><strong>Waiting</strong><span>Needs your approval</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/listening.webp" width="168" height="260" alt=""><strong>Listening</strong><span>Taking your request</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/thinking.webp" width="148" height="260" alt=""><strong>Thinking</strong><span>Choosing the next step</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/working.webp" width="264" height="260" alt=""><strong>Working</strong><span>Acting in your app</span></li>
+    <li><img loading="lazy" src="assets/img/mascot/paused.webp" width="168" height="260" alt=""><strong>Waiting</strong><span>Needs your approval</span></li>
   </ul>
 </section>
 <section class="section desktop-voice"><div><p class="label">Live voice</p><h2>A conversation<br> with your Mac.</h2><p>Start Live with ⌥ ⇧ Space. Interrupt, ask a follow-up, or switch apps while Saarthi works.</p><a class="text-link" href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/mac-app.md#live-voice">Explore voice on Mac ↗</a></div>
-<div class="voice-stage"><div class="voice-console"><div class="voice-top"><img src="assets/img/logo.webp" alt=""><b>Saarthi Live</b><span>Sample session</span></div><div class="voice-wave" aria-hidden="true"><i style="--h:8%"></i><i style="--h:15%"></i><i style="--h:22%"></i><i style="--h:15%"></i><i style="--h:35%"></i><i style="--h:46%"></i><i style="--h:23%"></i><i style="--h:35%"></i><i style="--h:55%"></i><i style="--h:77%"></i><i style="--h:45%"></i><i style="--h:35%"></i><i style="--h:85%"></i><i style="--h:100%"></i><i style="--h:65%"></i><i style="--h:32%"></i><i style="--h:55%"></i><i style="--h:83%"></i><i style="--h:47%"></i><i style="--h:26%"></i><i style="--h:62%"></i><i style="--h:82%"></i><i style="--h:40%"></i><i style="--h:27%"></i><i style="--h:50%"></i><i style="--h:33%"></i><i style="--h:17%"></i><i style="--h:29%"></i><i style="--h:19%"></i><i style="--h:9%"></i><i style="--h:13%"></i><i style="--h:6%"></i></div><div class="dialogue"><p class="user-line">Read my unread emails.</p><p class="reply-line"><img src="assets/img/logo.webp" alt="Saarthi">Priya asks if Friday at eight works for dinner.</p><p class="user-line">Draft a reply saying I’ll be there.</p></div></div></div></section>
+<div class="voice-stage"><div class="voice-console"><div class="voice-top"><img src="assets/img/logo.webp" width="96" height="96" alt=""><b>Saarthi Live</b><span>Sample session</span></div><div class="voice-wave" aria-hidden="true"><i style="--h:8%"></i><i style="--h:15%"></i><i style="--h:22%"></i><i style="--h:15%"></i><i style="--h:35%"></i><i style="--h:46%"></i><i style="--h:23%"></i><i style="--h:35%"></i><i style="--h:55%"></i><i style="--h:77%"></i><i style="--h:45%"></i><i style="--h:35%"></i><i style="--h:85%"></i><i style="--h:100%"></i><i style="--h:65%"></i><i style="--h:32%"></i><i style="--h:55%"></i><i style="--h:83%"></i><i style="--h:47%"></i><i style="--h:26%"></i><i style="--h:62%"></i><i style="--h:82%"></i><i style="--h:40%"></i><i style="--h:27%"></i><i style="--h:50%"></i><i style="--h:33%"></i><i style="--h:17%"></i><i style="--h:29%"></i><i style="--h:19%"></i><i style="--h:9%"></i><i style="--h:13%"></i><i style="--h:6%"></i></div><div class="dialogue"><p class="user-line">Read my unread emails.</p><p class="reply-line"><img src="assets/img/logo.webp" width="96" height="96" alt="Saarthi">Priya asks if Friday at eight works for dinner.</p><p class="user-line">Draft a reply saying I’ll be there.</p></div></div></div></section>
 <section id="remote" class="remote section"><div class="remote-copy"><p class="label">Also on your phone</p><h2>Take the controls with you.</h2>
-<p class="lead">Pair your browser over Tailscale. Give your Mac a task, check its screen about once a second, and answer approval requests wherever you are.</p>
+<p class="lead">Control your Mac from your phone. Pair your browser over Tailscale, give your Mac a task, check its screen about once a second, and answer approval requests wherever you are.</p>
 <div class="remote-chapters" role="group" aria-label="Jump to a moment in the film">
   <button type="button" data-at="10.46"><span class="chapter-symbol" aria-hidden="true">◖))</span><span><b>Speak your request</b><small>Start the task from the bus.</small></span><time>0:10</time></button>
   <button type="button" data-at="16.96"><span class="chapter-symbol" aria-hidden="true">▣</span><span><b>Watch the live screen</b><small>Follow the PDF from Finder to the draft.</small></span><time>0:17</time></button>
@@ -207,6 +354,6 @@
       </details></div></section>
 <section class="section install" id="install"><div class="install-intro"><p class="label">Get Saarthi</p><h2>Set up Saarthi<br> on your Mac.</h2><a class="button primary" href="https://github.com/dikshantrajput/Saarthi/releases/latest/download/Saarthi.dmg">Download for Mac ↓</a></div>
 <ol><li><strong>Install on your Mac</strong><p>Open the DMG and drag Saarthi into Applications. The app isn't notarized by Apple yet, so macOS blocks it the first time: click <strong>Done</strong>, then go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>. You only do this once.</p><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/mac-app.md#for-testers-opening-an-unsigned-download">Step-by-step, with a Terminal option ↗</a></li>
-<li><strong>Connect your apps</strong><p>Grant Accessibility for app controls. Enable Screen Recording for visual tasks and Microphone for voice. Add your OpenAI key in Settings → General.</p><a href="https://platform.openai.com/api-keys">Get an OpenAI key ↗</a></li>
+<li><strong>Connect your apps</strong><p>Grant Accessibility so Saarthi can automate your Mac’s apps. Enable Screen Recording for visual tasks and Microphone for voice. Add your OpenAI key in Settings → General.</p><a href="https://platform.openai.com/api-keys">Get an OpenAI key ↗</a></li>
 <li><strong>Optional · Pair your phone</strong><p>Connect both devices to Tailscale and open the one-time pairing link. Keep your Mac awake and unlocked for screen tasks.</p><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/remote.md#set-up-tailscale-once">Remote setup guide ↗</a></li></ol></section>
-</main><footer><a class="wordmark" href="#top"><img src="assets/img/logo.webp" alt="">Saarthi</a><a href="https://github.com/dikshantrajput/Saarthi">GitHub ↗</a><a href="https://github.com/dikshantrajput/Saarthi#readme">Documentation ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/troubleshooting.md">Troubleshooting ↗</a><a href="https://github.com/dikshantrajput/Saarthi/issues">Report an issue ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/LICENSE">MIT license ↗</a></footer></body></html>
+</main><footer><a class="wordmark" href="#top"><img src="assets/img/logo.webp" width="96" height="96" alt="">Saarthi</a><a href="https://github.com/dikshantrajput/Saarthi">GitHub ↗</a><a href="https://github.com/dikshantrajput/Saarthi#readme">Documentation ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/docs/troubleshooting.md">Troubleshooting ↗</a><a href="https://github.com/dikshantrajput/Saarthi/issues">Report an issue ↗</a><a href="https://github.com/dikshantrajput/Saarthi/blob/main/LICENSE">MIT license ↗</a></footer></body></html>
